@@ -67,7 +67,7 @@ Options:
 Examples:
   ai-files skill enable adr-tools
   ai-files skill enable lnav --claude-only
-  ai-files skill enable graphify --kilo-only
+  ai-files skill enable plantuml --kilo-only
   ai-files skill enable workout --agents-only
 
 Skills are sourced from:
