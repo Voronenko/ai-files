@@ -45,6 +45,9 @@ Global options may appear before the subcommand
 - Managed symlinks (`<target> -> .ai-files/dot*`) are replicated rather than
   copied; merge folders (`commands`, `hooks`, `skills`, `rules`) preserve
   nested symlinks.
+- Root `AGENTS.md` / `CLAUDE.md` from dist/ are copied only when missing in
+  the repo; an existing file is the project's own and is never overwritten
+  (not even with `-y`), only reported as skipped.
 - Missing agent dirs are detected and the matching `link-*` commands are
   suggested at the end.
 

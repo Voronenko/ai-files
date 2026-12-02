@@ -45,6 +45,11 @@ SOURCE_DIR="${SELF_DIR}/../dist"
 # Target directories to update (for files subcommand)
 TARGET_DIRS=(".ai-files" ".claude" ".kilo" ".opencode" ".agents")
 
+# Root-level agent files shipped in dist/ root. Copied to the repo root ONLY
+# when missing — an existing file is the project's own and is never
+# overwritten (not even with -y), only reported as skipped.
+ROOT_FILES=("AGENTS.md" "CLAUDE.md")
+
 # Folders that should be merged (not fully replaced) within target directories
 MERGE_FOLDERS=("commands" "hooks" "skills" "rules")
 
@@ -784,6 +789,7 @@ show_files_help() {
 Usage: $(basename "$0") files [OPTIONS]
 
 Update .ai-files/, .claude/, .kilo/ directories from dist/
+Root AGENTS.md / CLAUDE.md are copied only when missing in repo
 
 Options:
     -s, --source DIR    Source directory (default: ./dist)
@@ -1206,6 +1212,40 @@ cmd_files() {
             done
         done
         echo ""
+    done
+
+    # Root-level agent files (AGENTS.md, CLAUDE.md): copy from dist/ root
+    # ONLY when the repo does not have its own. An existing file (tracked or
+    # not) is the project's own and is never overwritten — not even with -y.
+    local root_file src_file dest_file
+    for root_file in "${ROOT_FILES[@]}"; do
+        src_file="$source_dir/$root_file"
+        dest_file="$GIT_ROOT/$root_file"
+
+        if [[ ! -f "$src_file" ]]; then
+            if [[ "$VERBOSE" == "true" ]]; then
+                echo "  ⏭️  Skipping $root_file (not found in source)"
+            fi
+            continue
+        fi
+
+        if [[ -e "$dest_file" || -L "$dest_file" ]]; then
+            SKIPPED_FILES+=("$root_file (exists - project has its own)")
+            if [[ "$VERBOSE" == "true" ]]; then
+                echo "  ⏭️  Skipped: $root_file (exists - project has its own)"
+            fi
+            continue
+        fi
+
+        if [[ "$DRY_RUN" == "false" ]]; then
+            cp "$src_file" "$dest_file"
+            COPIED_FILES+=("$root_file")
+            if [[ "$VERBOSE" == "true" ]]; then
+                echo "  📄 Copied: $root_file"
+            fi
+        else
+            echo "  📄 Would copy: $root_file"
+        fi
     done
 
     # Check for missing link directories and suggest running link commands

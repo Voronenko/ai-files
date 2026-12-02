@@ -48,6 +48,8 @@ printf 'kilo-dist\n'     > "$DIST/.kilo/README.md"
 printf 'tpl\n'          > "$DIST/.ai-files/dotspecify/templates/tpl.md"
 printf 'constitution\n' > "$DIST/.ai-files/dotspecify/memory/constitution.md"
 printf '{}\n'           > "$DIST/.ai-files/dotspecify/config.json"
+printf 'agents-stub\n'  > "$DIST/AGENTS.md"
+printf 'claude-stub\n'  > "$DIST/CLAUDE.md"
 
 new_proj() { # <tag> [with-yaml] [extra-yaml-lines]
     P="$BASE/proj-$1"; export P
@@ -290,6 +292,18 @@ new_proj s4
 populate
 run_upd link-specify -d -y
 expect "s4 .specify not created" test ! -e "$P/.specify"
+
+echo "=== F10: root AGENTS.md/CLAUDE.md copied only when missing ==="
+new_proj f10
+populate
+expect "f10 AGENTS.md copied when missing" test "$(cat "$P/AGENTS.md" 2>/dev/null)" = "agents-stub"
+expect "f10 CLAUDE.md copied when missing" test "$(cat "$P/CLAUDE.md" 2>/dev/null)" = "claude-stub"
+printf 'own-agents\n' > "$P/AGENTS.md"
+printf 'own-claude\n' > "$P/CLAUDE.md"
+run_upd files -s "$DIST" -y
+expect "f10 own AGENTS.md kept" test "$(cat "$P/AGENTS.md")" = "own-agents"
+expect "f10 own CLAUDE.md kept" test "$(cat "$P/CLAUDE.md")" = "own-claude"
+expect "f10 skips reported" bash -c "printf '%s' \"\$OUT\" | grep -q 'AGENTS.md (exists - project has its own)'"
 
 echo "=== D: dispatch ==="
 new_proj d1 with-yaml
