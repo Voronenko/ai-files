@@ -20,9 +20,12 @@ skill-google-cloud:
 ## rtk — token-compression CLI proxy (https://github.com/rtk-ai/rtk)
 ## rtk is a CLI proxy, NOT an MCP server; `rtk init` writes each agent's
 ## hook/plugin/rules files itself.
+## Needs rtk >= 1.x for opencode v2 (dual V1+V2 plugin; older releases install
+## a V1-only plugin that v2 rejects). 1.3.0 verified 2026-11-30.
 ## Per-agent scope (rtk-enforced):
 ##   Claude   - global hook (rtk-enable-claude) OR local CLAUDE.md instructions
-##   OpenCode - global plugin ONLY (no local mode)
+##   OpenCode - global plugin ONLY, at ~/.config/opencode/plugins/rtk.ts (no local mode;
+##              auto-discovered — never list it in opencode.json `plugins`)
 ##   Kilo     - project-scoped rules ONLY (no global mode)
 ##   zcode    - NOT supported by rtk
 
@@ -38,7 +41,8 @@ _rtk-require:
 rtk-enable-claude: _rtk-require
 	RTK_TELEMETRY_DISABLED=1 rtk init -g --auto-patch < /dev/null
 
-# OpenCode: TS plugin (global-only in rtk).
+# OpenCode: dual V1+V2 TS plugin (global-only in rtk).
+# Installs ~/.config/opencode/plugins/rtk.ts; auto-discovered, no config entry needed.
 rtk-enable-opencode: _rtk-require
 	RTK_TELEMETRY_DISABLED=1 rtk init -g --opencode < /dev/null
 
@@ -82,9 +86,14 @@ rtk-disable-local:
 ## graphify — knowledge-graph skill for AI agents (https://github.com/Graphify-Labs/graphify)
 ## graphify registers the /graphify skill into each platform's config dir via
 ## `graphify install --platform <p>` (PyPI package `graphifyy`, CLI command `graphify`).
+## Needs graphifyy >= 0.9.75 for opencode v2 (dual V1+V2 plugin with default
+## export; older releases ship V1-only and pollute the CWD on global install).
+## 0.9.124 verified 2026-11-30. The v2 plugin is auto-discovered — never list
+## the bare path ".opencode/plugins/graphify.js" in opencode.json (v2 reads a
+## bare path as an npm package name and fails to install it).
 ## Per-agent scope:
 ##   Claude   - global skill via `graphify install --platform claude`
-##   OpenCode - global skill via `graphify install --platform opencode`
+##   OpenCode - global skill + global plugin via `graphify install --platform opencode`
 ##   Kilo     - global skill via `graphify install --platform kilo`   (rtk names this "kilocode")
 ##   zcode    - NOT supported by graphify (not in its --platform list)
 
@@ -100,7 +109,7 @@ _graphify-require:
 graphify-enable-claude: _graphify-require
 	graphify install --platform claude < /dev/null
 
-# OpenCode: skill copied to the opencode config dir.
+# OpenCode: global skill + global dual V1+V2 plugin (auto-discovered, no config entry).
 graphify-enable-opencode: _graphify-require
 	graphify install --platform opencode < /dev/null
 

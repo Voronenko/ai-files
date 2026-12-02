@@ -390,7 +390,7 @@ create-symlinks:
 		find dist/.ai-files/dotopencode -mindepth 1 -maxdepth 1 ! -name "skills" ! -name "commands" ! -name "rules" ! -name "agents" -exec sh -c '\
 			for f do \
 				base=$$(basename "$$f"); \
-				ln -sfn "$$f" "dist/.opencode/$$base"; \
+				ln -sfr "$$f" "dist/.opencode/$$base"; \
 			done \
 		' sh {} +; \
 	fi
@@ -434,7 +434,7 @@ create-symlinks:
 		find dist/.ai-files/dotagents -mindepth 1 -maxdepth 1 ! -name "skills" ! -name "commands" ! -name "rules" ! -name "agents" -exec sh -c '\
 			for f do \
 				base=$$(basename "$$f"); \
-				ln -sfn "$$f" "dist/.agents/$$base"; \
+				ln -sfr "$$f" "dist/.agents/$$base"; \
 			done \
 		' sh {} +; \
 	fi
@@ -610,7 +610,12 @@ publish-memory-bank:
 ## Common tools installation routines
 
 install-graphify:
-	pipx install graphifyy
+	# Idempotent: fresh install, or upgrade when already present.
+	# Needs graphifyy >= 0.9.75 — older releases ship a V1-only opencode
+	# plugin (no default export) that opencode v2 rejects, and their global
+	# install wrongly writes the plugin into the current directory instead of
+	# ~/.config/opencode (fixed upstream; 0.9.124 verified 2026-11-30).
+	pipx upgrade graphifyy || pipx install graphifyy
 	pipx inject graphifyy openai
 	# [mcp] extra (mcp + starlette) — required by the graphify-mcp entry point
 	pipx inject graphifyy mcp starlette
@@ -988,7 +993,9 @@ install-opencode-desktop:
 	chmod +x "$$DEST";\
 	echo "opencode-desktop installed successfully"
 
-install-cli-opencode:
+# ── OpenCode v1 (legacy — GitHub-release distribution) → bin/opencode1 ───────
+# v1 is discontinued upstream, superseded by the npm-distributed v2 (→ bin/opencode).
+install-cli-opencode1:
 	@set -euo pipefail; \
 	mkdir -p "$(CURDIR)/bin"; \
 	os="$$(uname -s | tr '[:upper:]' '[:lower:]')"; \
@@ -1005,10 +1012,69 @@ install-cli-opencode:
 		*.tar.gz) tar -xzf "$$tmp/$$archive" -C "$$tmp" ;; \
 		*.zip) unzip -q "$$tmp/$$archive" -d "$$tmp" ;; \
 	esac; \
-	mv "$$tmp/opencode" "$(CURDIR)/bin/opencode"; \
-	chmod +x "$(CURDIR)/bin/opencode"; \
+	mv "$$tmp/opencode" "$(CURDIR)/bin/opencode1"; \
+	chmod +x "$(CURDIR)/bin/opencode1"; \
 	rm -rf "$$tmp"; \
-	echo "Installed to $(CURDIR)/bin/opencode"
+	echo "Installed to $(CURDIR)/bin/opencode1"
+
+# ── OpenCode v2 (npm-registry distribution) → bin/opencode ───────────────────
+# v2 is NOT a Node.js app at runtime: the npm package ships a self-contained
+# native binary at package/bin/opencode (TypeScript compiled via Bun). npm is
+# only the CDN — no Node.js/Bun needed on the host. VERIFIED 2026-11-30: package
+# @opencode/cli-linux-x64@2.4.3 contains package.json + bin/opencode (ELF, 275MB).
+# Downloads the EXACT artifact — no remote install script is ever executed:
+#   1. latest version from https://opencode.ai/update/api/latest/cli/npm
+#      {"version":"2.4.3","metadata":{"package":"@opencode/cli"}}
+#      (or OPENCODE2_VERSION=<ver> to pin; leading 'v' stripped)
+#   2. tarball URL + sha512 from the registry's version metadata
+#      (dist.tarball / dist.integrity); download verified against that sha512
+#   3. tar + install the binary; only the binary itself is ever executed
+# target = <os>-<arch>[-baseline][-musl]  (baseline = x64 CPU without AVX2)
+# Installed as bin/opencode (primary CLI). Legacy v1 (GitHub-release build)
+# lives at bin/opencode1 via install-cli-opencode1. Pre-migration releases 404
+# under @opencode and are retried under the legacy @opencode-ai scope.
+# ponytail: darwin rosetta/AVX2 probing skipped — hosts here are linux; an Intel
+# Mac or pre-2013 x64 CPU would need the target adjusted by hand.
+OPENCODE2_VERSION ?=
+install-cli-opencode:
+	@set -euo pipefail; \
+	BIN_DIR="$(CURDIR)/bin"; mkdir -p "$$BIN_DIR"; \
+	case "$$(uname -s)" in Darwin) os=darwin;; Linux) os=linux;; *) echo "Unsupported OS: $$(uname -s)" >&2; exit 1;; esac; \
+	case "$$(uname -m)" in x86_64|amd64) arch=x64;; arm64|aarch64) arch=arm64;; *) echo "Unsupported arch: $$(uname -m)" >&2; exit 1;; esac; \
+	target="$$os-$$arch"; \
+	if [ "$$arch" = x64 ] && [ "$$os" = linux ] && ! grep -qwi avx2 /proc/cpuinfo 2>/dev/null; then target="$$target-baseline"; fi; \
+	if [ "$$os" = linux ] && { [ -f /etc/alpine-release ] || ldd --version 2>&1 | grep -qi musl; }; then target="$$target-musl"; fi; \
+	if [ -n "$(OPENCODE2_VERSION)" ]; then \
+		ver="$(OPENCODE2_VERSION)"; ver="$${ver#v}"; scope="@opencode"; \
+	else \
+		meta="$$(curl -fsSL https://opencode.ai/update/api/latest/cli/npm)"; \
+		ver="$$(printf '%s' "$$meta" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"; \
+		pkg="$$(printf '%s' "$$meta" | sed -n 's/.*"package":"\([^"]*\)".*/\1/p')"; \
+		scope="$${pkg%/cli}"; \
+		[ -n "$$ver" ] && [ -n "$$scope" ] || { echo "ERROR: could not resolve latest OpenCode version" >&2; exit 1; }; \
+	fi; \
+	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT INT TERM; \
+	status="$$(curl -s -o "$$tmp/meta.json" -w '%{http_code}' "https://registry.npmjs.org/$$scope%2fcli-$$target/$$ver" || true)"; \
+	if [ "$$status" = "404" ] && [ -n "$(OPENCODE2_VERSION)" ]; then \
+		scope="@opencode-ai"; \
+		status="$$(curl -s -o "$$tmp/meta.json" -w '%{http_code}' "https://registry.npmjs.org/$$scope%2fcli-$$target/$$ver" || true)"; \
+	fi; \
+	[ "$$status" = "200" ] || { echo "ERROR: OpenCode $$ver not published for $$target (registry HTTP '$$status')" >&2; exit 1; }; \
+	url="$$(sed -n 's/.*"tarball":"\([^"]*\)".*/\1/p' "$$tmp/meta.json")"; \
+	integrity="$$(sed -n 's/.*"integrity":"\([^"]*\)".*/\1/p' "$$tmp/meta.json")"; \
+	[ -n "$$url" ] && [ -n "$$integrity" ] || { echo "ERROR: registry metadata missing tarball/integrity for $$ver" >&2; exit 1; }; \
+	echo "Downloading OpenCode v2 $$ver ($$target) — $$url"; \
+	curl -fsSL "$$url" -o "$$tmp/opencode.tgz"; \
+	sha512="$$(printf '%s' "$${integrity#sha512-}" | base64 -d | od -An -tx1 -v | tr -d ' \n')"; \
+	echo "$$sha512  $$tmp/opencode.tgz" | sha512sum -c - >/dev/null \
+		|| { echo "ERROR: sha512 mismatch — $$url" >&2; exit 1; }; \
+	echo "  ✅ sha512 verified against registry integrity: $$integrity"; \
+	tar -xzf "$$tmp/opencode.tgz" -C "$$tmp"; \
+	[ -f "$$tmp/package/bin/opencode" ] || { echo "ERROR: tarball has no package/bin/opencode" >&2; exit 1; }; \
+	install -m 0755 "$$tmp/package/bin/opencode" "$$BIN_DIR/opencode"; \
+	echo "✅ OpenCode v2 $$ver ($$target) → $$BIN_DIR/opencode"; \
+	"$$BIN_DIR/opencode" --version 2>&1 | head -n 5 || true; \
+	if ! echo "$$PATH" | tr ':' '\n' | grep -qx "$$BIN_DIR"; then echo "Add to PATH: export PATH=\"$$BIN_DIR:\$$PATH\""; fi
 
 # ── Antigravity CLI (agy) — single binary → ~/ai-files/bin/ ─────────────────
 # Upstream installer: https://antigravity.google/cli/install.sh  (shells out to agy install)
@@ -1116,9 +1182,15 @@ install-rtk:
 ## rtk enablement — install rtk first (`make install-rtk`), then enable per agent.
 ## rtk is a CLI proxy, NOT an MCP server; `rtk init` writes each agent's
 ## hook/plugin/rules files itself.
+## Needs rtk >= 1.x for opencode v2: older releases install a V1-only plugin
+## (named export, `tool.execute.before` return object) that v2 rejects
+## ("Plugin must export a default definition"); 1.x ships a dual V1+V2
+## plugin (default export with `id` + `setup()`, permission-aware rewrite
+## via `rtk hook opencode`, no Bun/`which` dependency). 1.3.0 verified 2026-11-30.
 ## Per-agent scope (rtk-enforced):
 ##   Claude   - global hook (rtk-enable-claude) OR local CLAUDE.md instructions
-##   OpenCode - global plugin ONLY (no local mode)
+##   OpenCode - global plugin ONLY, at ~/.config/opencode/plugins/rtk.ts (no local mode;
+##              auto-discovered — never list it in opencode.json `plugins`)
 ##   Kilo     - project-scoped rules ONLY (no global mode)
 ##   zcode    - NOT supported by rtk
 
@@ -1135,7 +1207,8 @@ _rtk-require:
 rtk-enable-claude: _rtk-require
 	RTK_TELEMETRY_DISABLED=1 rtk init -g --auto-patch < /dev/null
 
-# OpenCode: TS plugin (global-only in rtk).
+# OpenCode: dual V1+V2 TS plugin (global-only in rtk).
+# Installs ~/.config/opencode/plugins/rtk.ts; auto-discovered, no config entry needed.
 rtk-enable-opencode: _rtk-require
 	RTK_TELEMETRY_DISABLED=1 rtk init -g --opencode < /dev/null
 
@@ -1179,9 +1252,18 @@ rtk-disable-local:
 ## graphify enablement — install graphify first (`make install-graphify`), then enable per agent.
 ## graphify registers the /graphify skill into each platform's config dir via
 ## `graphify install --platform <p>` (PyPI package `graphifyy`, CLI command `graphify`).
+## Needs graphifyy >= 0.9.75 for opencode v2 (dual V1+V2 plugin with default
+## export; older releases ship V1-only and pollute the CWD with
+## .opencode/plugins/graphify.js on a global install). 0.9.124 verified 2026-11-30.
+## The v2 plugin is auto-discovered from <dir>/plugins/ — never list the bare
+## path ".opencode/plugins/graphify.js" in opencode.json (v2 reads a bare path
+## as an npm package name and fails to install it); the installer removes that
+## stale entry itself.
 ## Per-agent scope:
 ##   Claude   - global skill via `graphify install --platform claude`
-##   OpenCode - global skill via `graphify install --platform opencode`
+##   OpenCode - global skill + global plugin via `graphify install --platform opencode`
+##              (skill → ~/.config/opencode/skills/graphify,
+##               plugin → ~/.config/opencode/plugins/graphify.js)
 ##   Kilo     - global skill via `graphify install --platform kilo`   (rtk names this "kilocode")
 ##   zcode    - NOT supported by graphify (not in its --platform list)
 
@@ -1198,7 +1280,9 @@ _graphify-require:
 graphify-enable-claude: _graphify-require
 	graphify install --platform claude < /dev/null
 
-# OpenCode: skill copied to the opencode config dir.
+# OpenCode: global skill + global dual V1+V2 plugin (auto-discovered, no config entry).
+# Refresh after every `make install-graphify` — the skill carries a version stamp
+# and a stale one warns on every graphify run.
 graphify-enable-opencode: _graphify-require
 	graphify install --platform opencode < /dev/null
 

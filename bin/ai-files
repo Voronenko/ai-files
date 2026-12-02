@@ -171,7 +171,7 @@ Commands:
 Examples:
   ai-files skill enable adr-tools
   ai-files skill disable lnav
-  ai-files skill enable graphify --claude-only
+  ai-files skill enable mermaid --claude-only
   ai-files skill add vercel-labs/agent-skills --list
   ai-files skill install
   ai-files skill explore obra/superpowers

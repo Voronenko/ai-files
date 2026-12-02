@@ -5,6 +5,10 @@
 # alexknowshtml/teach link as teach-mattpocock and teach-alexknowshtml.
 default_skills:
   # Core skills
+  # NOTE: graphify is intentionally NOT linked here — it installs globally per
+  # machine (`make install-graphify` + `make graphify-enable`) into
+  # ~/.config/opencode/skills, ~/.claude/skills, etc., so every project
+  # (including dist consumers) uses the version-stamped skill without a repo copy.
   - adr-tools
   # - graphify
   - humble-pr-review
