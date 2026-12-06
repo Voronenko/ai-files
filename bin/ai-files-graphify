@@ -41,10 +41,12 @@ inject=()
 # `graphify <path>` invocation — graphify defaults that to extract. Every
 # non-LLM subcommand from `graphify --help` is excluded explicitly (keep in
 # sync with the full command list; `hook` and `query` must never get flags).
+# Synced with graphifyy 0.9.124: section/cycles/export are offline graph reads,
+# and the bare platform words dispatch to that platform's install/uninstall.
 llm_cmd=1
 case "${1:-}" in
     extract|label|cluster-only) ;;
-    install|uninstall|path|explain|diagnose|clone|merge-driver|merge-graphs|add|watch|update|provider|detect|version|help|hook|query|affected|god-nodes|prs|save-result|reflect|check-update|tree|global|benchmark|''|-*) llm_cmd=0 ;;
+    install|uninstall|path|explain|section|diagnose|clone|merge-driver|merge-graphs|add|watch|update|cycles|provider|detect|version|help|hook|query|affected|god-nodes|prs|save-result|reflect|check-update|tree|global|benchmark|export|gemini|cursor|claude|codebuddy|codex|opencode|kilo|aider|amp|copilot|vscode|claw|droid|trae|trae-cn|antigravity|hermes|kiro|pi|devin|''|-*) llm_cmd=0 ;;
 esac
 if [[ "$llm_cmd" == 1 ]]; then
     if [[ -n "$backend" ]] && ! has_flag --backend "$@"; then

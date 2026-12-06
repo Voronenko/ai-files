@@ -2,6 +2,10 @@
 
 Call me 🦝 every time you reply.
 
+<!-- DIRECTIVES -->
+
+<!-- /DIRECTIVES -->
+
 ## Agent configuration files
 When checking for rules, and other agent specific configuration files, check relative path under .ai-files/ dir first under the project root.
 
@@ -20,6 +24,11 @@ Rules:
 - Before implementation, ensure the plan exists and is up to date.
 - During implementation, update the plan when the approach or scope changes.
 - At the end, mark completed steps and record any deviations.
+
+## Cost & Model Delegation Rules
+- **Offload noisy tasks to subagents:** Never run full test suites, linters, large log inspections, or broad codebase searches directly in the main conversation. Always spawn a subagent (which runs on GLM-5.3-Flash) to execute them and return only a concise summary, file paths, or failing stack traces.
+- **Keep main context clean:** Delegate boilerplate generation, docstrings/README updates, and git commit/PR drafting to subagents.
+- **Ask before heavy fan-out:** Ask for confirmation before spawning more than 3 subagents in parallel or reading more than 15 files in a single turn.
 
 ## Working with files
 When working with codebase, answering code questions, use instructions from .ai-files/COMMON_CODE_TASKS.md for efficient way of working with code.

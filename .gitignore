@@ -8,6 +8,7 @@ bin/codegraph
 bin/codegraph-linux-x64
 bin/goose
 bin/opencode
+bin/opencode1
 bin/pi
 bin/reasonix
 bin/reasonix-cli
