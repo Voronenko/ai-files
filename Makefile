@@ -1122,6 +1122,37 @@ install-cli-antigravity:
 	"$$BIN_DIR/agy" --version 2>&1 | head -n 5 || true; \
 	if ! echo "$$PATH" | tr ':' '\n' | grep -qx "$$BIN_DIR"; then echo "Add to PATH: export PATH=\"$$BIN_DIR:\$$PATH\""; fi
 
+# ── agent-browser (vercel-labs) — browser automation CLI for AI agents ──────
+# Raw binary asset from GitHub releases (no archive, no published checksums —
+# TLS only, like install-grok-amd64). Resolves latest tag unless pinned with
+# AGENT_BROWSER_VERSION. CLI guides (skill-data/) are gilt-vendored into the
+# own skill dir (skills/agent-browser/skill-data, gitignored); see that skill
+# for agent usage.
+AGENT_BROWSER_VERSION ?=
+install-cli-agent-browser:
+	@set -euo pipefail; \
+	BIN_DIR="$(CURDIR)/bin"; mkdir -p "$$BIN_DIR"; \
+	if [ -n "$(AGENT_BROWSER_VERSION)" ]; then \
+		ver="$(AGENT_BROWSER_VERSION)"; ver="$${ver#v}"; \
+	else \
+		ver="$$(curl -fsSL https://api.github.com/repos/vercel-labs/agent-browser/releases/latest \
+			| sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | tr -d 'v')"; \
+	fi; \
+	case "$$ver" in *[!0-9A-Za-z.-]*) echo "invalid agent-browser version: $$ver" >&2; exit 1;; esac; \
+	[ -n "$$ver" ] || { echo "ERROR: could not resolve agent-browser version" >&2; exit 1; }; \
+	case "$$(uname -s)" in Darwin) os=darwin;; Linux) os=linux;; *) echo "Unsupported OS: $$(uname -s)" >&2; exit 1;; esac; \
+	case "$$(uname -m)" in x86_64|amd64) arch=x64;; arm64|aarch64) arch=arm64;; *) echo "Unsupported arch: $$(uname -m)" >&2; exit 1;; esac; \
+	target="$$os-$$arch"; \
+	if [ "$$os" = linux ] && { [ -f /etc/alpine-release ] || ldd --version 2>&1 | grep -qi musl; }; then target="linux-musl-$$arch"; fi; \
+	url="https://github.com/vercel-labs/agent-browser/releases/download/v$$ver/agent-browser-$$target"; \
+	echo "Downloading agent-browser v$$ver ($$target) — $$url"; \
+	curl -fsSL "$$url" -o "$$BIN_DIR/agent-browser"; \
+	chmod 0755 "$$BIN_DIR/agent-browser"; \
+	echo "✅ agent-browser v$$ver ($$target) → $$BIN_DIR/agent-browser"; \
+	"$$BIN_DIR/agent-browser" --version 2>&1 | head -n 3 || true; \
+	echo "   Next (one-time): $$BIN_DIR/agent-browser install   # downloads Chromium"; \
+	if ! echo "$$PATH" | tr ':' '\n' | grep -qx "$$BIN_DIR"; then echo "Add to PATH: export PATH=\"$$BIN_DIR:\$$PATH\""; fi
+
 install-cli-commandcode:
 	npm install -g command-code
 

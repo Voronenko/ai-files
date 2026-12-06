@@ -19,6 +19,7 @@ default_skills:
   - plantuml
   - pyenv-poetry-virtual-env
   # - zellij
+  - agent-browser
   - playwright-cli
   - workout
   # Vendor skills (namespace/skill)
