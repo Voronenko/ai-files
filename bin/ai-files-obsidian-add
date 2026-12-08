@@ -26,7 +26,7 @@ is_session_file() {
 obsidian_file_exists() {
     _vault="$1"
     _opath="$2"
-    _result=$(obsidian file --vault "$_vault" --path "$_opath" </dev/null 2>&1 || true)
+    _result=$(obsidian file --vault "$_vault" --path "$_opath" </dev/null 2>/dev/null || true)
     _returned_path=$(echo "$_result" | head -1 | cut -f2)
     [ "$_returned_path" = "$_opath" ]
 }

@@ -1438,6 +1438,26 @@ install-mcp-ssh-manager:
 install-mcp-jira:
 	pipx install "mcp-atlassian[wpad]"
 
+install-cli-obsidian:
+	@set -e; \
+	SRC="$(PWD)/bin/wrappers/obsidian"; \
+	DST="$(HOME)/.local/bin/obsidian"; \
+	if [ ! -f "$$SRC" ]; then \
+		echo "Error: Source file not found: $$SRC"; \
+		exit 1; \
+	fi; \
+	chmod +x "$$SRC"; \
+	mkdir -p "$(HOME)/.local/bin"; \
+	if [ -L "$$DST" ]; then \
+		echo "Removing existing symlink: $$DST"; \
+		rm "$$DST"; \
+	elif [ -e "$$DST" ]; then \
+		echo "Replacing existing file: $$DST"; \
+		rm "$$DST"; \
+	fi; \
+	ln -s "$$SRC" "$$DST"; \
+	echo "✅ Created symlink: $$DST -> $$SRC"
+
 install-cli-to-local-bin:
 	@set -e; \
 	SRC="$(PWD)/bin/ai-files"; \

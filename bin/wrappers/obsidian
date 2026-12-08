@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# ai-files wrapper for the Obsidian CLI.
+#
+# Obsidian 1.15.x intermittently prints Electron/updater noise to stdout
+# ("Loaded updated app ...", "Checking for update using Github", ...) mixed
+# with real command output, breaking stdout parsers (vault listings, JSON
+# output, path checks). This wrapper filters those lines from BOTH streams
+# and resolves the actual binary.
+#
+# Binary resolution order:
+#   1. $OBSIDIAN_BIN (override / test hook)
+#   2. /usr/bin/obsidian (system install)
+#   3. newest ~/Applications/Obsidian-*.AppImage (AppImage install)
+set -euo pipefail
+
+resolve_obsidian_bin() {
+    if [ -n "${OBSIDIAN_BIN:-}" ]; then
+        printf '%s' "$OBSIDIAN_BIN"
+        return 0
+    fi
+    if [ -x /usr/bin/obsidian ]; then
+        printf '%s' /usr/bin/obsidian
+        return 0
+    fi
+    local candidates=() filtered f sorted
+    shopt -s nullglob
+    candidates=(~/Applications/Obsidian-[0-9.]*.AppImage)
+    shopt -u nullglob
+    # Exclude arm64 builds on x86_64 so a stray download is never launched.
+    if [ "$(uname -m)" = "x86_64" ]; then
+        filtered=()
+        for f in "${candidates[@]}"; do
+            [[ "$f" == *"-arm64.AppImage" ]] || filtered+=("$f")
+        done
+        candidates=("${filtered[@]}")
+    fi
+    if [ "${#candidates[@]}" -eq 0 ]; then
+        echo "obsidian: no Obsidian CLI found (/usr/bin/obsidian or ~/Applications/Obsidian-*.AppImage)" >&2
+        return 1
+    fi
+    # Highest version wins (sort -V), not lexicographic first.
+    sorted=$(printf '%s\n' "${candidates[@]}" | sort -V)
+    printf '%s' "${sorted##*$'\n'}"
+}
+
+OBS_BIN=$(resolve_obsidian_bin)
+
+# Electron/updater noise, anchored so real output never matches:
+#   - dated updater log lines (ts is always "YYYY-MM-DD HH:MM:SS " prefix;
+#     plain vault/note names like "2026-12-08" lack the time part)
+#   - GPU notice, ignored-config errors
+NOISE_SED=(
+    -e '/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} /d'
+    -e '/^GPU Acceleration disabled\.?/d'
+    -e '/^Ignored: Error:/d'
+)
+
+# pipefail propagates the app's exit code through the sed pipe; stderr is
+# filtered via process substitution (genuine app errors pass through).
+"$OBS_BIN" "$@" 2> >(sed -E "${NOISE_SED[@]}" >&2) | sed -E "${NOISE_SED[@]}"
