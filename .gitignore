@@ -1,7 +1,9 @@
 # local exploration clones
 # pi binary + wasm assets (installed via `make install-cli-pi-agent`)
+# gilt-vendored agent-browser CLI guides (bundled with the own skill, not committed)
 .agents
 ai-files-*.zip
+bin/agent-browser
 bin/agy
 bin/antigravity
 bin/codegraph
@@ -29,6 +31,7 @@ graphify-out/
 .opencode
 .roomodes
 scratch/
+skills/agent-browser/skill-data/
 .specify
 vendor/
 .zcode/

@@ -45,7 +45,7 @@ Examples:
 
 Always run commands using:
 
-obsidian vault=<vault_name>
+obsidian vault=vault_name
 
 The vault name must be provided by the calling agent.
 
@@ -66,7 +66,7 @@ Examples:
 
 Run:
 
-obsidian vault=<vault> read file="<note>"
+obsidian vault=vault_name read file="<note>"
 
 If not found → fallback to search.
 
@@ -83,7 +83,7 @@ Examples:
 
 Run:
 
-obsidian vault=<vault> search:context query="<query>" limit=20
+obsidian vault=vault_name search:context query="<query>" limit=20
 
 This returns relevant lines containing the query.
 
@@ -101,7 +101,7 @@ Example:
 
 Run:
 
-obsidian vault=<vault>  backlinks file="<note>" format=json
+obsidian vault=vault_name  backlinks file="<note>" format=json
 
 ---
 
@@ -113,7 +113,7 @@ Example:
 
 Run:
 
-obsidian vault=<vault> links file="<note>"
+obsidian vault=vault_name links file="<note>"
 
 ---
 
@@ -129,12 +129,12 @@ Examples:
 
 Run:
 
-obsidian vault=<vault> tasks todo format=json
+obsidian vault=vault_name tasks todo format=json
 
 Optional filters:
 
-obsidian vault=<vault> tasks daily
-obsidian vault=<vault> tasks file="<note>"
+obsidian vault=vault_name tasks daily
+obsidian vault=vault_name tasks file="<note>"
 
 ---
 
@@ -149,7 +149,7 @@ Example:
 
 Run:
 
-obsidian vault=<vault> daily:read
+obsidian vault=vault_name daily:read
 
 ---
 
@@ -164,7 +164,7 @@ Examples:
 
 Run:
 
-obsidian vault=<vault> tags counts format=json
+obsidian vault=vault_name tags counts format=json
 
 ---
 
@@ -174,11 +174,11 @@ If the user wants to browse notes.
 
 ### List files
 
-obsidian vault=<vault> files 
+obsidian vault=vault_name files 
 
 ### List folders
 
-obsidian vault=<vault> folders 
+obsidian vault=vault_name folders 
 
 ---
 
@@ -200,15 +200,15 @@ Follow this sequence:
 
 Example workflow:
 
-obsidian vault=<vault> search query="kubernetes" limit=10
+obsidian vault=vault_name search query="kubernetes" limit=10
 
 Then read top results:
 
-obsidian vault=<vault> read file="Kubernetes"
+obsidian vault=vault_name read file="Kubernetes"
 
 Then expand graph:
 
-obsidian vault=<vault> backlinks file="Kubernetes"
+obsidian vault=vault_name backlinks file="Kubernetes"
 
 ---
 
@@ -291,30 +291,30 @@ Prefer JSON when structured parsing is useful.
 
 User: "Find notes about WireGuard"
 
-obsidian vault=<vault> search:context query="WireGuard" limit=20
+obsidian vault=vault_name search:context query="WireGuard" limit=20
 
 ---
 
 User: "Read note AWS VPC"
 
-obsidian vault=<vault> read file="AWS VPC"
+obsidian vault=vault_name read file="AWS VPC"
 
 ---
 
 User: "Show tasks"
 
-obsidian vault=<vault> tasks todo format=json
+obsidian vault=vault_name tasks todo format=json
 
 ---
 
 User: "Show today's journal"
 
-obsidian vault=<vault> daily:read 
+obsidian vault=vault_name daily:read 
 ---
 
 User: "What notes link to Terraform?"
 
-obsidian vault=<vault> backlinks file="Terraform" format=json
+obsidian vault=vault_name backlinks file="Terraform" format=json
 
 ---
 

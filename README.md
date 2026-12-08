@@ -326,7 +326,7 @@ ai-files obsidian-add [options] <markdown-file>
 
 | Option | Description |
 |--------|-------------|
-| `-v <vault>` | Target vault name (default: `$AI_FILES_VAULT`) |
+| `-v vault` | Target vault name (default: `$AI_FILES_VAULT`) |
 | `-p <path>` | Folder path within vault (default: `$AI_FILES_VAULT_DEFAULT_PATH` or git repo name) |
 | `-t <tags>` | Additional comma-separated tags (e.g., "work,ideas") |
 | `-n <name>` | Note name (defaults to source filename) |

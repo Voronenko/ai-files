@@ -37,7 +37,7 @@ name are skipped.
 ## Interactive setup
 
 `ai-files config setup` walks through vault selection (via `obsidian vaults
-verbose`), project-slug picking (fzf over `<vault>/pages/` when available),
+verbose`), project-slug picking (fzf over `vault/pages/` when available),
 and the three path keys with `Y/n/<value>` prompts. Existing values are shown
 first and kept unless confirmed otherwise.
 

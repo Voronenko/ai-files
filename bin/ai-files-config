@@ -154,7 +154,7 @@ confirm_or_override() {
     esac
 }
 
-# Prompt for a project slug with fzf: list existing folders under <vault>/pages/
+# Prompt for a project slug with fzf: list existing folders under vault/pages/
 # (relative to pages/, so no prefix to strip) and let the user either pick one
 # or type a new value. Esc/C-c returns empty. Falls back to a plain read when
 # fzf is unavailable.

@@ -372,3 +372,17 @@ repositories:
     sources:
       - src: .agents/skills/test-audit
         dstDir: vendor/skills/openclaw/test-audit
+
+  # vercel-labs/agent-browser — browser automation CLI for AI agents
+  # Vendored: skill-data/ = version-matched guides served by the CLI
+  # (`agent-browser skills get core`, needs AGENT_BROWSER_SKILLS_DIR —
+  # see own skill skills/agent-browser). Bundled as a subfolder of the own
+  # skill and gitignored (travels with the skill into dist via `cp -r skills`).
+  # Binary: `make install-cli-agent-browser` (bin/agent-browser).
+  # The repo's skills/agent-browser SKILL.md stub is NOT vendored — superseded
+  # by the own skill.
+  - git: https://github.com/vercel-labs/agent-browser.git
+    version: main
+    sources:
+      - src: skill-data
+        dstDir: skills/agent-browser/skill-data

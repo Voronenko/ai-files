@@ -79,7 +79,7 @@ Arguments:
   <markdown-file|directory>  File or directory of .md files to add
 
 Options:
-  -v, --vault <vault>        Target vault name
+  -v, --vault vault        Target vault name
   -p, --path <path>          Folder path within vault
   -t, --tags <tags>          Additional comma-separated tags (e.g. "work,ideas")
   -n, --name <name>          Note name (defaults to source filename)
