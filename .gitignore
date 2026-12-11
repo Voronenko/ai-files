@@ -2,6 +2,7 @@
 # pi binary + wasm assets (installed via `make install-cli-pi-agent`)
 # gilt-vendored agent-browser CLI guides (bundled with the own skill, not committed)
 .agents
+.ai-files
 ai-files-*.zip
 bin/agent-browser
 bin/agy

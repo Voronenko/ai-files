@@ -484,7 +484,7 @@ publish-spec-kit-claude:
 	@TEMP_DIR=$$(mktemp -d); \
 	echo "Created temporary directory: $$TEMP_DIR"; \
 	cd "$$TEMP_DIR" && \
-	specify init . --ai claude --script sh; \
+	specify init . --integration claude --script sh --non-interactive --ignore-agent-tools; \
 	if [ $$? -ne 0 ]; then \
 		echo "Error: Failed to run specify init"; \
 		rm -rf "$$TEMP_DIR"; \
@@ -538,14 +538,20 @@ publish-commands: publish-commands-source publish-commands-kilo
 	@echo "✨ All agents now have access to workout and other custom commands!"
 
 upgrade-spec-kit-cli:
-	pipx upgrade specify-cli
+	@if command -v specify >/dev/null 2>&1; then \
+		echo "Updating specify-cli..."; \
+		pipx upgrade specify-cli; \
+	else \
+		echo "specify-cli not found — installing..."; \
+		$(MAKE) --no-print-directory install-spec-kit; \
+	fi
 
 publish-spec-kit-templates:
 	@echo "Initializing spec-kit templates using specify CLI..."
 	@TEMP_DIR=$$(mktemp -d); \
 	echo "Created temporary directory: $$TEMP_DIR"; \
 	cd "$$TEMP_DIR" && \
-	specify init . --ai generic --ai-commands-dir=.ai-files/commands --script sh; \
+	specify init . --integration generic --integration-options="--commands-dir .ai-files/commands/" --script sh --non-interactive --ignore-agent-tools; \
 	if [ $$? -ne 0 ]; then \
 		echo "Error: Failed to run specify init"; \
 		rm -rf "$$TEMP_DIR"; \
@@ -706,7 +712,7 @@ install-spec-bmad:
 install-spec-bmad-local:
 	npx bmad-method install
 install-spec-kit:
-	pipx install --python "$(shell pyenv which python)" git+https://github.com/github/spec-kit.git#egg=specify-cli
+	pipx install git+https://github.com/github/spec-kit.git#egg=specify-cli
 install-spec-openspec:
 	npm install -g @fission-ai/openspec@latest
 install-spec-openspec-local:
@@ -1657,3 +1663,6 @@ install-console-tgrep:
 
 install-console-greps: install-console-ast-grep install-console-ripgrep install-console-tgrep
 	@echo "✅ all greps installed (ast-grep, ripgrep, tgrep) → $$(cd "$$(dirname "$$(realpath "$(lastword $(MAKEFILE_LIST))")")" && pwd)/bin"
+
+
+swiss-upgrade: install-rtk

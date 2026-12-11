@@ -247,7 +247,7 @@ graph TD
 
 **Actions**:
 1. Creates a temporary directory
-2. Runs `specify init . --ai generic --ai-commands-dir=.ai-files/commands --script sh`
+2. Runs `specify init . --integration generic --integration-options="--commands-dir .ai-files/commands/" --script sh --non-interactive --ignore-agent-tools`
 3. Copies `.specify/` to `./dist/.specify/`
 4. Copies generated commands to `./dist/.ai-files/commands/speckit/`
 
@@ -275,7 +275,7 @@ graph TD
 
 **Actions**:
 1. Creates a temporary directory
-2. Runs `specify init . --ai claude --script sh`
+2. Runs `specify init . --integration claude --script sh --non-interactive --ignore-agent-tools`
 3. Copies `.claude/skills/` to `./dist/.ai-files/dotclaude/skills/`
 4. Note: This replaces the skills symlink created by `clean` with actual copied files
 
