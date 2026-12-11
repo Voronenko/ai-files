@@ -7,6 +7,7 @@ set -euo pipefail
 #   0) Bootstrap .ai-files/ if missing             (ai-files update files)
 #   1) Sync .ai-files/VERSION from dist if stale   (ai-files update files)
 #   2) Obsidian integration config                 (ai-files config [setup])
+#      (skipped when the 'obsidian' command is not on PATH)
 #   3) Relink agent folders                        (ai-files update link-*)
 #   4) Initialize graphify                         (copy .graphifyignore)
 #      + select graphify backend/model             (git config aifiles.graphify-*)
@@ -154,8 +155,14 @@ step1_version_sync() {
 # Keys written by 'ai-files config setup' under the aifiles.* git config section.
 OBSIDIAN_KEYS=(vault vault-default-path vault-session-default-path vault-memory-default-path)
 
-# Step 2: obsidian integration config.
+# Step 2: obsidian integration config. The whole step is skipped when the
+# 'obsidian' CLI is not on PATH — 'ai-files config setup' needs it to list vaults.
 step2_obsidian() {
+    if ! command -v obsidian >/dev/null 2>&1; then
+        print_warning "[2/7] obsidian not on PATH — obsidian integration is not available. Skipping."
+        return 0
+    fi
+
     local missing=()
     local key
     for key in "${OBSIDIAN_KEYS[@]}"; do
@@ -649,6 +656,7 @@ Steps:
   0  Bootstrap .ai-files/ if missing             (ai-files update files)
   1  Sync .ai-files/VERSION from dist/ if stale  (ai-files update files)
   2  Obsidian integration config                 (ai-files config [setup])
+     (skipped when the 'obsidian' command is not on PATH)
   3  Relink agent folders                        (ai-files update link-*)
   4  Initialize graphify                         (copy .graphifyignore)
      + select graphify backend/model             (git config aifiles.graphify-*)

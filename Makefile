@@ -630,6 +630,34 @@ install-graphify:
 	# files are silently dropped from the graph (see tree_sitter_sql warning #1745)
 	pipx inject graphifyy tree-sitter-sql tree-sitter-dm tree-sitter-pascal tree-sitter-ocaml tree-sitter-commonlisp
 
+## setup-tools — one-command provisioning for the two external servers the
+## setup flow depends on:
+##   graphify     reuse the installed CLI and report its path, else install it
+##   repo-memory  the `memory` server from mcp-memory-service, same behavior
+## Neither is registered in a repo's MCP config here — afterwards run:
+##   ai-files mcp add repo-memory
+setup-tools:
+	@set -euo pipefail; \
+	path="$$(command -v graphify 2>/dev/null || true)"; \
+	if [ -n "$$path" ]; then \
+		echo "✅ graphify: $$path"; \
+	else \
+		echo "graphify not found on PATH — installing (make install-graphify)"; \
+		$(MAKE) --no-print-directory install-graphify; \
+		path="$$(command -v graphify 2>/dev/null || true)"; \
+		echo "✅ graphify: $${path:-installed — open a new shell to pick it up}"; \
+	fi; \
+	path="$$(command -v memory 2>/dev/null || true)"; \
+	if [ -n "$$path" ]; then \
+		echo "✅ repo-memory: $$path"; \
+	else \
+		echo "memory not found on PATH — installing (make install-mcp-memory-service)"; \
+		$(MAKE) --no-print-directory install-mcp-memory-service; \
+		path="$$(command -v memory 2>/dev/null || true)"; \
+		echo "✅ repo-memory: $${path:-installed — open a new shell to pick it up}"; \
+	fi; \
+	echo "   Register per repo: ai-files mcp add repo-memory"
+
 ## graphify + local Ollama — register a custom LLM provider for the local
 ## Ollama (OpenAI-compatible) endpoint via `graphify provider add`.
 ## graphify ships a built-in `ollama` backend whose name cannot be overridden,
@@ -1435,7 +1463,7 @@ install-gemini-cli:
 	npm install -g @google/gemini-cli
 
 install-mcp-memory-service:
-	pipx mcp-memory-service
+	pipx upgrade mcp-memory-service || pipx install mcp-memory-service
 	pipx inject mcp-memory-service onnxruntime
 
 install-mcp-ssh-manager:
