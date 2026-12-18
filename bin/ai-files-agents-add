@@ -1,0 +1,707 @@
+#!/usr/bin/env bash
+#
+# ai-files-agents-add - Install agents from git repositories
+#
+# This script discovers, lists, and installs agents (.md subagent
+# definitions with YAML frontmatter) from git repositories to
+# .ai-files/agents/ (project-local; activate afterwards with
+# 'ai-files agent enable <name>') or ~/.claude/agents/ (global).
+#
+# Usage: ai-files-agents-add <REPO_SOURCE> [OPTIONS]
+
+set -euo pipefail
+
+# Resolve script location (sibling scripts: ai-files-skills-lock)
+SCRIPT_PATH="$0"
+while [ -h "$SCRIPT_PATH" ]; do
+    DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+    SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+    [[ "$SCRIPT_PATH" != /* ]] && SCRIPT_PATH="$DIR/$SCRIPT_PATH"
+done
+SELF_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+
+#=============================================================================
+# EXIT CODE CONSTANTS
+#=============================================================================
+
+readonly EXIT_SUCCESS=0
+readonly EXIT_EXPECTED_FAILURE=1
+readonly EXIT_ERROR=2
+readonly EXIT_PERMISSION=3
+readonly EXIT_NETWORK=4
+readonly EXIT_INVALID_AGENT=5
+
+#=============================================================================
+# GLOBAL VARIABLES
+#=============================================================================
+
+# Command-line options
+LIST_MODE=false
+ALL_AGENTS=false
+GLOBAL_MODE=false
+YES_MODE=false
+declare -a AGENTS=()
+REPO_SOURCE=""
+INTERACTIVE_AGENT_SELECT=false
+
+# Temporary directory (created later)
+TEMP_DIR=""
+
+#=============================================================================
+# SIGNAL TRAPPING
+#=============================================================================
+
+# shellcheck disable=SC2317
+cleanup() {
+    local exit_code=$?
+    if [[ -n "${TEMP_DIR:-}" ]] && [[ -d "$TEMP_DIR" ]]; then
+        rm -rf "$TEMP_DIR"
+    fi
+    exit "$exit_code"
+}
+
+trap cleanup EXIT INT ERR
+
+#=============================================================================
+# ERROR HANDLING
+#=============================================================================
+
+error() {
+    local message="$1"
+    echo "Error: $message" >&2
+}
+
+#=============================================================================
+# PREREQUISITE CHECKS
+#=============================================================================
+
+check_git() {
+    if ! command -v git &>/dev/null; then
+        error "git is not installed"
+        echo "  Ubuntu/Debian: sudo apt-get install git" >&2
+        echo "  macOS: xcode-select --install" >&2
+        exit "$EXIT_ERROR"
+    fi
+}
+
+check_yq() {
+    if ! command -v yq &>/dev/null; then
+        error "yq is not installed"
+        echo "  Install: https://github.com/mikefarah/yq#install" >&2
+        exit "$EXIT_ERROR"
+    fi
+}
+
+# Check if python3 is available (ai-files-skills-lock dependency, used for
+# name sanitization)
+check_python3() {
+    if ! command -v python3 &>/dev/null; then
+        error "python3 is not installed (required by ai-files-skills-lock)"
+        exit "$EXIT_ERROR"
+    fi
+}
+
+# Check if fzf utility is available (optional)
+check_fzf() {
+    command -v fzf &>/dev/null
+}
+
+#=============================================================================
+# URL NORMALIZATION
+#=============================================================================
+
+normalize_url() {
+    local source="$1"
+    local normalized_url=""
+
+    # Already has protocol
+    if [[ "$source" =~ ^https?:// ]]; then
+        normalized_url="$source"
+    # SSH URL
+    elif [[ "$source" =~ ^git@ ]]; then
+        normalized_url="$source"
+    # Local directory or file:// URL (hermetic/offline usage)
+    elif [[ "$source" == file://* ]]; then
+        normalized_url="${source#file://}"
+    elif [[ -d "$source" ]]; then
+        normalized_url="$(cd "$source" && pwd)"
+    # GitHub shorthand: owner/repo
+    elif [[ "$source" =~ ^[^/]+/[^/]+$ ]]; then
+        normalized_url="https://github.com/${source}"
+    else
+        error "Invalid repository source: $source"
+        exit "$EXIT_EXPECTED_FAILURE"
+    fi
+
+    echo "$normalized_url"
+}
+
+#=============================================================================
+# TEMPORARY DIRECTORY MANAGEMENT
+#=============================================================================
+
+create_temp_dir() {
+    TEMP_DIR="$(mktemp -d -t agents-XXXXXX 2>/dev/null || mktemp -d)" || {
+        error "Cannot create temporary directory"
+        exit "$EXIT_ERROR"
+    }
+}
+
+#=============================================================================
+# TARGET DIRECTORY RESOLUTION
+#=============================================================================
+
+resolve_target_dir() {
+    local target_dir
+
+    if [[ "$GLOBAL_MODE" == true ]]; then
+        target_dir="$HOME/.claude/agents/"
+    else
+        target_dir="$PWD/.ai-files/agents/"
+    fi
+
+    echo "$target_dir"
+}
+
+create_target_dir() {
+    local target_dir="$1"
+
+    if [[ ! -d "$target_dir" ]]; then
+        if ! mkdir -p "$target_dir" 2>/dev/null; then
+            error "Cannot create directory: $target_dir"
+            exit "$EXIT_PERMISSION"
+        fi
+    fi
+
+    # Check write permissions
+    if [[ ! -w "$target_dir" ]]; then
+        error "Cannot write to directory: $target_dir"
+        exit "$EXIT_PERMISSION"
+    fi
+}
+
+#=============================================================================
+# GIT CLONE
+#=============================================================================
+
+clone_repository() {
+    local repo_url="$1"
+    local timeout="${AGENTS_CLONE_TIMEOUT:-300}"
+    # Local paths: --depth is unreliable on the file transport — plain clone.
+    local depth_args=()
+    [[ -d "$repo_url" ]] || depth_args=(--depth 1)
+
+    echo "==> Cloning repository..."
+
+    if command -v timeout &>/dev/null; then
+        if ! timeout "$timeout" git clone "${depth_args[@]}" --quiet "$repo_url" "$TEMP_DIR" 2>/dev/null; then
+            error "Unable to clone repository '$repo_url'"
+            echo "  Please check:" >&2
+            echo "  - The repository exists and is public" >&2
+            echo "  - Your network connection" >&2
+            exit "$EXIT_NETWORK"
+        fi
+    else
+        if ! git clone "${depth_args[@]}" --quiet "$repo_url" "$TEMP_DIR" 2>/dev/null; then
+            error "Unable to clone repository '$repo_url'"
+            echo "  Please check:" >&2
+            echo "  - The repository exists and is public" >&2
+            echo "  - Your network connection" >&2
+            exit "$EXIT_NETWORK"
+        fi
+    fi
+}
+
+#=============================================================================
+# AGENT DISCOVERY
+#=============================================================================
+
+# Discover all agents in a repository.
+# A valid agent = .md file with YAML frontmatter containing a name: field
+# (README.md and friends are filtered out by exactly this requirement).
+# Output: name\tdescription\tpath (name = basename minus .md)
+discover_agents() {
+    local repo_path="$1"
+    local agent_files=()
+
+    # Priority search in well-known agent directories
+    local priority_dirs=(
+        "agents/"
+        ".claude/agents/"
+        ".agents/agent/"
+    )
+
+    for dir in "${priority_dirs[@]}"; do
+        local search_path="$repo_path/$dir"
+        if [[ -d "$search_path" ]]; then
+            while IFS= read -r -d '' file; do
+                agent_files+=("$file")
+            done < <(find "$search_path" -maxdepth 1 -name '*.md' -print0 2>/dev/null)
+        fi
+    done
+
+    # Fallback to recursive search if no agents found
+    if [[ ${#agent_files[@]} -eq 0 ]]; then
+        while IFS= read -r -d '' file; do
+            # Exclude common non-agent directories
+            if ! echo "$file" | grep -qE "(node_modules/|\.git/|dist/|build/|__pycache__|\.venv/|venv/)"; then
+                agent_files+=("$file")
+            fi
+        done < <(find "$repo_path" -maxdepth 4 -name '*.md' -print0 2>/dev/null)
+    fi
+
+    # Parse each .md file; a skipped/invalid one must not fail
+    # discovery (its nonzero return would trip set -e).
+    for agent_file in "${agent_files[@]}"; do
+        parse_agent_file "$agent_file" || true
+    done
+    return 0
+}
+
+# Extract YAML front matter from a Markdown file
+extract_front_matter() {
+    local file="$1"
+    awk '/^---$/{n++; next} n==1' "$file"
+}
+
+# Parse a single agent .md file
+# Output: name\tdescription\tpath (name = basename minus .md)
+parse_agent_file() {
+    local agent_file="$1"
+    local name description front_matter
+
+    front_matter=$(extract_front_matter "$agent_file")
+
+    # An agent requires a frontmatter name; docs (README etc.) are skipped
+    name=$(echo "$front_matter" | yq '.name' 2>/dev/null | head -1)
+    if [[ -z "$name" ]] || [[ "$name" == "null" ]] || [[ "$name" == *"null"* ]]; then
+        return 1
+    fi
+
+    # Description is optional — first line only. Never empty: tab-IFS
+    # `read` collapses consecutive tabs, which would shift the fields.
+    description=$(echo "$front_matter" | yq '.description' 2>/dev/null | head -1)
+    if [[ -z "$description" ]] || [[ "$description" == "null" ]] || [[ "$description" == *"null"* ]]; then
+        description="(no description)"
+    fi
+
+    # Discovery name = filesystem basename minus .md (this is what
+    # --agent selects on and what the installed file is named after
+    # sanitization)
+    local key
+    key=$(basename "$agent_file" .md)
+
+    printf '%s\t%s\t%s\n' "$key" "$description" "$agent_file"
+}
+
+#=============================================================================
+# FZF INTERACTIVE SELECTION
+#=============================================================================
+
+select_agent_with_fzf() {
+    local agents_data="$1"
+    local name_col=20
+    local desc_max=250
+
+    local selected
+    selected=$(while IFS=$'\t' read -r name description _; do
+        local short_desc
+        short_desc="${description:0:$desc_max}"
+        if [[ ${#description} -gt $desc_max ]]; then
+            short_desc="${short_desc}…"
+        fi
+        printf "%-*s  %s\n" "$name_col" "$name" "$short_desc"
+    done <<< "$agents_data" | fzf --prompt="Select agent: " --height=50% --layout=reverse --delimiter=' ' --nth=1 2>/dev/null)
+
+    if [[ -n "$selected" ]]; then
+        echo "${selected%% *}"
+    fi
+}
+
+#=============================================================================
+# AGENT INSTALLATION
+#=============================================================================
+
+# Sanitized file name for an agent name — delegates to the shared helper
+# (ai-files-skills-lock sanitize semantics) so naming matches skills.
+sanitize_agent_name() {
+    "$SELF_DIR/ai-files-skills-lock" dir "$1"
+}
+
+# Install an agent: flat copy as <sanitized>.md into the target directory.
+# No lock entry, no auto-enable — activating is a separate explicit step.
+# ponytail: no agents-lock.json — 'ai-files update files' rsync runs without
+# --delete so installs persist; add a lock + restore flow if drift ever bites.
+# Arguments:
+#   $1 - Agent name (discovery key)
+#   $2 - Source agent file
+#   $3 - Target directory
+# Returns:
+#   0 on success, 1 on failure
+install_agent() {
+    local agent_name="$1"
+    local source_file="$2"
+    local target_dir="$3"
+    local sanitized_name
+    local target_path
+
+    sanitized_name=$(sanitize_agent_name "$agent_name")
+    target_path="$target_dir/$sanitized_name.md"
+
+    # Last install wins (no update/skip prompt — reinstalling refreshes;
+    # --yes silences the replace note for scripted use)
+    if [[ -e "$target_path" ]] || [[ -L "$target_path" ]]; then
+        [[ "$YES_MODE" == true ]] || echo "    Replacing existing $sanitized_name"
+        rm -f "$target_path" 2>/dev/null
+    fi
+
+    if ! cp "$source_file" "$target_path" 2>/dev/null; then
+        return 1
+    fi
+
+    echo "    Installed $sanitized_name"
+    if [[ "$GLOBAL_MODE" == true ]]; then
+        echo "    Available globally in ~/.claude/agents/"
+    else
+        echo "    Activate with: ai-files agent enable $sanitized_name"
+    fi
+    return 0
+}
+
+#=============================================================================
+# COMMAND-LINE ARGUMENT PARSING
+#=============================================================================
+
+parse_arguments() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --list|-l)
+                LIST_MODE=true
+                ;;
+            --agent|-s)
+                if [[ -z "${2:-}" ]] || [[ "${2:0:1}" == "-" ]]; then
+                    # Check if we can use fzf for interactive selection
+                    if check_fzf && [[ -t 0 ]]; then
+                        INTERACTIVE_AGENT_SELECT=true
+                    else
+                        error "Option --agent requires an argument"
+                        exit "$EXIT_ERROR"
+                    fi
+                else
+                    # Handle '*' wildcard as equivalent to --all
+                    if [[ "$2" == "*" ]]; then
+                        ALL_AGENTS=true
+                    else
+                        AGENTS+=("$2")
+                    fi
+                    shift
+                fi
+                ;;
+            --all|-a)
+                ALL_AGENTS=true
+                ;;
+            --global|-g)
+                GLOBAL_MODE=true
+                ;;
+            --yes|-y)
+                YES_MODE=true
+                ;;
+            --help|-h)
+                show_usage
+                exit "$EXIT_SUCCESS"
+                ;;
+            -*)
+                error "Unknown option: $1"
+                show_usage
+                exit "$EXIT_ERROR"
+                ;;
+            *)
+                if [[ -n "$REPO_SOURCE" ]]; then
+                    error "Unexpected argument: $1"
+                    exit "$EXIT_ERROR"
+                fi
+                REPO_SOURCE="$1"
+                ;;
+        esac
+        shift
+    done
+
+    # Validate required arguments
+    if [[ -z "$REPO_SOURCE" ]]; then
+        error "Repository source is required"
+        show_usage
+        exit "$EXIT_ERROR"
+    fi
+
+    # Validate mutual exclusion
+    if [[ "$ALL_AGENTS" == true ]] && [[ ${#AGENTS[@]} -gt 0 ]]; then
+        error "Options --all and --agent are mutually exclusive"
+        exit "$EXIT_ERROR"
+    fi
+}
+
+#=============================================================================
+# USAGE
+#=============================================================================
+
+show_usage() {
+    cat <<'EOF'
+Usage: ai-files-agents-add <REPO_SOURCE> [OPTIONS]
+
+Install agents (subagent .md definitions) from git repositories.
+
+Project mode (default) installs into .ai-files/agents/ of the current
+directory. Agents are opt-in: nothing is linked automatically —
+activate afterwards with 'ai-files agent enable <name>'.
+
+Global mode installs to ~/.claude/agents/ (machine-wide).
+
+Arguments:
+  REPO_SOURCE           Repository source (URL, shorthand, or path)
+                        Examples: vudovn/ag-kit
+                                  https://github.com/vudovn/ag-kit
+
+Options:
+  -l, --list            List available agents without installing
+  -s, --agent [<name>]  Install specific agent(s) (repeatable)
+                        If name is omitted and fzf is available,
+                        shows interactive selection
+  -a, --all             Install all available agents
+  -g, --global          Install to global directory (~/.claude/agents/)
+  -y, --yes             Skip confirmation prompts (non-interactive mode)
+  -h, --help            Show this help message
+
+Examples:
+  # List available agents
+  ai-files agents add vudovn/ag-kit --list
+
+  # Install specific agent (project: .ai-files/agents, then enable)
+  ai-files agents add vudovn/ag-kit --agent debugger
+  ai-files agent enable debugger
+
+  # Install all agents globally
+  ai-files agents add vudovn/ag-kit --all --global
+
+Environment Variables:
+  AGENTS_CLONE_TIMEOUT  Git clone timeout in seconds (default: 300)
+
+For more information, see the project documentation.
+EOF
+}
+
+#=============================================================================
+# AGENTS TABLE DISPLAY
+#=============================================================================
+
+print_agents_table() {
+    local agents_data="$1"
+    local desc_max="${2:-50}"
+    local name_col=20
+
+    local header_desc="DESCRIPTION"
+    local sep_name sep_desc
+    sep_name=$(printf '%*s' "$name_col" '' | tr ' ' '-')
+    sep_desc=$(printf '%*s' "${#header_desc}" '' | tr ' ' '-')
+    printf "  %-*s  %s\n" "$name_col" "AGENT" "$header_desc"
+    printf "  %-*s  %s\n" "$name_col" "$sep_name" "$sep_desc"
+
+    while IFS=$'\t' read -r name description _; do
+        local short_desc
+        short_desc="${description:0:$desc_max}"
+        if [[ ${#description} -gt $desc_max ]]; then
+            short_desc="${short_desc}…"
+        fi
+        printf "  %-*s  %s\n" "$name_col" "$name" "$short_desc"
+    done <<< "$agents_data"
+}
+
+#=============================================================================
+# LIST MODE EXECUTION
+#=============================================================================
+
+execute_list_mode() {
+    local repo_url="$1"
+    local discovered_agents
+
+    clone_repository "$repo_url"
+
+    echo "==> Discovering agents..."
+    discovered_agents=$(discover_agents "$TEMP_DIR")
+
+    local agent_count
+    agent_count=$(echo "$discovered_agents" | grep -c '^[^[:space:]]' || true)
+
+    if [[ "$agent_count" -eq 0 ]]; then
+        echo "==> No agents found in repository"
+        exit "$EXIT_SUCCESS"
+    fi
+
+    echo "==> Found $agent_count agent(s)"
+    echo ""
+
+    echo ""
+    print_agents_table "$discovered_agents" 100
+
+    echo ""
+    echo "Use --agent <name> to install specific agents"
+    echo "Use --all to install all agents"
+}
+
+#=============================================================================
+# INSTALL MODE EXECUTION
+#=============================================================================
+
+execute_install_mode() {
+    local repo_url="$1"
+    local pre_discovered_agents="${2:-}"
+    local discovered_agents
+    local target_dir
+    local selected_agents=()
+    local installed_count=0
+
+    # Clone repository (only if not already cloned)
+    if [[ -z "$pre_discovered_agents" ]]; then
+        clone_repository "$repo_url"
+    fi
+
+    # Discover agents (use pre-discovered if available)
+    echo "==> Discovering agents..."
+    if [[ -n "$pre_discovered_agents" ]]; then
+        discovered_agents="$pre_discovered_agents"
+    else
+        discovered_agents=$(discover_agents "$TEMP_DIR")
+    fi
+
+    local total_agents
+    total_agents=$(echo "$discovered_agents" | grep -c '^[^[:space:]]' || true)
+
+    if [[ "$total_agents" -eq 0 ]]; then
+        error "No agents found in repository"
+        exit "$EXIT_INVALID_AGENT"
+    fi
+
+    echo "==> Found $total_agents agent(s)"
+
+    # Resolve target directory
+    target_dir="$(resolve_target_dir)"
+    create_target_dir "$target_dir"
+
+    # Select agents to install
+    if [[ "$ALL_AGENTS" == true ]]; then
+        while IFS=$'\t' read -r name description path; do
+            selected_agents+=("$name")
+        done <<< "$discovered_agents"
+    elif [[ ${#AGENTS[@]} -gt 0 ]]; then
+        # Validate and select specific agents
+        for requested_agent in "${AGENTS[@]}"; do
+            local found=false
+            while IFS=$'\t' read -r name description path; do
+                if [[ "$name" == "$requested_agent" ]]; then
+                    selected_agents+=("$name")
+                    found=true
+                    break
+                fi
+            done <<< "$discovered_agents"
+
+            if [[ "$found" == false ]]; then
+                error "Agent '$requested_agent' not found"
+                echo "" >&2
+                print_agents_table "$discovered_agents" 100 >&2
+                exit "$EXIT_INVALID_AGENT"
+            fi
+        done
+    else
+        print_agents_table "$discovered_agents" 100
+        echo ""
+        error "No agents specified for installation"
+        echo "  Use --agent <name> or --all" >&2
+        exit "$EXIT_ERROR"
+    fi
+
+    # Install selected agents
+    echo ""
+
+    for agent_name in "${selected_agents[@]}"; do
+        # Find agent source file
+        local agent_file=""
+        while IFS=$'\t' read -r name description path; do
+            if [[ "$name" == "$agent_name" ]]; then
+                agent_file="$path"
+                break
+            fi
+        done <<< "$discovered_agents"
+
+        if [[ -n "$agent_file" ]]; then
+            echo "==> Installing $agent_name..."
+            if install_agent "$agent_name" "$agent_file" "$target_dir"; then
+                ((installed_count++)) || true
+            fi
+        fi
+    done
+
+    echo ""
+    echo "==> Installed $installed_count agent(s) to $target_dir"
+}
+
+#=============================================================================
+# MAIN ENTRY POINT
+#=============================================================================
+
+main() {
+    parse_arguments "$@"
+
+    # Check prerequisites
+    check_git
+    check_yq
+    check_python3
+    check_fzf  # Optional, doesn't fail if missing
+
+    # Normalize URL
+    local repo_url
+    repo_url="$(normalize_url "$REPO_SOURCE")"
+
+    # Create temporary directory
+    create_temp_dir
+
+    # If interactive agent selection needed, clone and discover first
+    if [[ "$INTERACTIVE_AGENT_SELECT" == true ]]; then
+        clone_repository "$repo_url"
+        local discovered_agents
+        discovered_agents=$(discover_agents "$TEMP_DIR")
+
+        local agent_count
+        agent_count=$(echo "$discovered_agents" | grep -c '^[^[:space:]]' || true)
+
+        if [[ "$agent_count" -eq 0 ]]; then
+            error "No agents found in repository"
+            exit "$EXIT_INVALID_AGENT"
+        fi
+
+        echo "==> Found $agent_count agent(s)"
+        echo ""
+
+        local selected_agent
+        selected_agent=$(select_agent_with_fzf "$discovered_agents")
+
+        if [[ -z "$selected_agent" ]]; then
+            echo "Cancelled" >&2
+            exit "$EXIT_SUCCESS"
+        fi
+
+        AGENTS+=("$selected_agent")
+        echo ""
+
+        # Execute install mode with pre-discovered agents (skip clone)
+        execute_install_mode "$repo_url" "$discovered_agents"
+    else
+        # Execute based on mode
+        if [[ "$LIST_MODE" == true ]]; then
+            execute_list_mode "$repo_url"
+        else
+            execute_install_mode "$repo_url"
+        fi
+    fi
+}
+
+# Run main function with all arguments
+main "$@"

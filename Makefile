@@ -105,6 +105,11 @@ prepare-dist: publish-spec-kit publish-commands publish-memory-bank publish-prom
 		mkdir -p ./dist/.ai-files/agents && \
 		cp -r vendor/agents/* ./dist/.ai-files/agents/; \
 	fi
+	# own agents (normalized together with vendor agents below)
+	if [ -d agents ]; then \
+		mkdir -p ./dist/.ai-files/agents && \
+		cp agents/*.md ./dist/.ai-files/agents/; \
+	fi
 	# ag-kit ships Claude-style tools/model/skills strings invalid for Opencode — normalize after copy
 	@$(MAKE) --no-print-directory normalize-ag-kit-agents 2>/dev/null || python3 scripts/normalize-ag-kit-agents.py 2>/dev/null || true
 	# Makefile for dist operations
@@ -269,24 +274,7 @@ create-symlinks:
 			done \
 		' sh {} +; \
 	fi
-	# Create file-level symlinks for .kilo/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type f -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.kilo/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
-	# Create dir-level symlinks for .kilo/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type d -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.kilo/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
+	# Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
 	@if [ -d "dist/.ai-files/rules" ]; then \
 		find dist/.ai-files/rules -mindepth 1 -maxdepth 1 -exec sh -c '\
 			for f do \
@@ -332,24 +320,7 @@ create-symlinks:
 			done \
 		' sh {} +; \
 	fi
-	# Create file-level symlinks for .claude/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type f -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.claude/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
-	# Create dir-level symlinks for .claude/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type d -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.claude/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
+	# Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
 	# Same for .opencode/
 	@if [ -d "dist/.ai-files/commands" ]; then \
 		find dist/.ai-files/commands -type f -name '*.md' -exec sh -c '\
@@ -359,24 +330,7 @@ create-symlinks:
 			done \
 		' sh {} +; \
 	fi
-	# Create file-level symlinks for .opencode/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type f -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.opencode/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
-	# Create dir-level symlinks for .opencode/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type d -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.opencode/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
+	# Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
 	@if [ -d "dist/.ai-files/rules" ]; then \
 		find dist/.ai-files/rules -mindepth 1 -maxdepth 1 -exec sh -c '\
 			for f do \
@@ -403,24 +357,7 @@ create-symlinks:
 			done \
 		' sh {} +; \
 	fi
-	# Create file-level symlinks for .agents/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type f -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.agents/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
-	# Create dir-level symlinks for .agents/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type d -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.agents/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
+	# Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
 	@if [ -d "dist/.ai-files/rules" ]; then \
 		find dist/.ai-files/rules -mindepth 1 -maxdepth 1 -exec sh -c '\
 			for f do \

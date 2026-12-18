@@ -427,6 +427,39 @@ See [docs/ai-files-skills-lock.md](docs/ai-files-skills-lock.md),
 [docs/ai-files-skills-install.md](docs/ai-files-skills-install.md) and
 [docs/ai-files-skills-remove.md](docs/ai-files-skills-remove.md).
 
+### ai-files agents
+
+Agents (subagent `.md` definitions) live in the warehouse
+`.ai-files/agents/` (top-level `*.md` + namespace dirs like `ag-kit/`)
+and are **opt-in: none are linked by default**. Neither `make build`
+nor `ai-files update link-*` activates any agent.
+
+```bash
+ai-files agents                    # interactive fzf UI (enable/disable/toggle)
+ai-files agent enable <name>       # link one agent into .claude/.kilo/.opencode/.agents
+ai-files agent disable <name>      # unlink it
+ai-files agents add <REPO>         # install agents from a git repository
+ai-files agents add <REPO> --list  # list available agents
+ai-files agents add <REPO> --all --global   # install to ~/.claude/agents/
+ai-files agents remove <name>      # unlink + delete from the warehouse
+```
+
+Names: bare leaf (`debugger`) resolves when unique; use the qualified
+name (`ag-kit/debugger`) when the same leaf exists in several
+namespaces. Enable links `<leaf>.md` relatively into all four agent
+dirs; `--claude-only/--kilo-only/--opencode-only/--agents-only` scope
+it to one.
+
+There is no `agents-lock.json`: agent files persist in `.ai-files/agents/`
+(`ai-files update files` never deletes them), so commit-installed agents
+survive updates.
+
+**Migration note** — deployments from older builds may still carry
+every agent linked (including whole-namespace dir links like
+`.claude/agents/ag-kit`). Run `ai-files agents`, select all and press
+`d`, then `ai-files agent disable ag-kit/<name>` once to remove the
+legacy namespace link.
+
 ### ai-files worktree
 
 Set up ai-files symlinks in git worktrees. This utility automatically configures AI coding agent symlinks and configuration files when working with git worktrees, ensuring each worktree has access to the main repository's AI files configuration.
@@ -625,6 +658,7 @@ fake `claude` CLI, `marketplace.json` generation), and one suite per skills
 tool — `test-skills-add.sh`, `test-skills-install.sh`, `test-skills-remove.sh`,
 `test-skills-lock.sh`, `test-skills-explore.sh`, `test-skills-sync.sh`,
 `test-skill-enable.sh`, `test-skill-disable.sh` — plus
+`test-agents-cli.sh` (agent enable/disable/add/remove, opt-in default),
 `test-skills-interop-vercel.sh`, which validates the lock against the native
 vercel-labs `skills` CLI via `npx` (skips gracefully when offline), and
 `test-update.sh` covers

@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+#
+# ai-files-agents-remove - Remove an agent installed into .ai-files/agents
+#
+# Unlinks the agent from the agent directories, deletes its .md file from
+# .ai-files/agents/, and prints the activation hint.
+#
+# Usage: ai-files-agents-remove <AGENT_NAME> [OPTIONS]
+
+set -euo pipefail
+
+#=============================================================================
+# EXIT CODE CONSTANTS
+#=============================================================================
+
+readonly EXIT_SUCCESS=0
+readonly EXIT_EXPECTED_FAILURE=1
+readonly EXIT_ERROR=2
+
+#=============================================================================
+# LOCATION + OPTIONS
+#=============================================================================
+
+# Resolve script location (sibling scripts: ai-files-agent-disable)
+SCRIPT_PATH="$0"
+while [ -h "$SCRIPT_PATH" ]; do
+    DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+    SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+    [[ "$SCRIPT_PATH" != /* ]] && SCRIPT_PATH="$DIR/$SCRIPT_PATH"
+done
+SELF_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+PROJECT_ROOT="$(cd "$SELF_DIR/.." && pwd)"
+
+AGENT_NAME=""
+
+error() {
+    echo "Error: $1" >&2
+}
+
+#=============================================================================
+# USAGE / ARGUMENTS
+#=============================================================================
+
+show_usage() {
+    cat <<'EOF'
+Usage: ai-files-agents-remove <AGENT_NAME>
+
+Remove an agent: unlink it from the agent directories
+(.claude/.kilo/.opencode/.agents) and delete its .md file from
+.ai-files/agents/.
+
+Options:
+  -h, --help    Show this help message
+
+Exit codes:
+  0  removed (or already absent everywhere)
+  1  nothing to remove (no agent file)
+  2  usage error
+EOF
+}
+
+parse_arguments() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -h|--help)
+                show_usage
+                exit "$EXIT_SUCCESS"
+                ;;
+            -*)
+                error "Unknown option: $1"
+                show_usage
+                exit "$EXIT_ERROR"
+                ;;
+            *)
+                if [[ -n "$AGENT_NAME" ]]; then
+                    error "Unexpected argument: $1"
+                    exit "$EXIT_ERROR"
+                fi
+                AGENT_NAME="$1"
+                ;;
+        esac
+        shift
+    done
+
+    # The name feeds an rm path — reject anything that could escape
+    # .ai-files/agents (empty, absolute, or containing .. segments).
+    case "$AGENT_NAME" in
+        ""|/*|*..*)
+            error "Invalid agent name: '$AGENT_NAME'"
+            exit "$EXIT_ERROR"
+            ;;
+    esac
+}
+
+#=============================================================================
+# MAIN
+#=============================================================================
+
+main() {
+    parse_arguments "$@"
+
+    local warehouse="$PROJECT_ROOT/.ai-files/agents"
+    local agent_file=""
+    local had_file=false
+
+    # Resolve the agent file (exact path, then with .md appended)
+    if [[ -f "$warehouse/$AGENT_NAME" ]]; then
+        agent_file="$warehouse/$AGENT_NAME"
+    elif [[ -f "$warehouse/$AGENT_NAME.md" ]]; then
+        agent_file="$warehouse/$AGENT_NAME.md"
+    fi
+    [[ -n "$agent_file" ]] && had_file=true
+
+    # 1. Unlink agent directories (warn on failure; a not-linked agent
+    #    still exits 0 there, so presence is tracked via had_file above)
+    if ! "$SELF_DIR/ai-files-agent-disable" "$AGENT_NAME"; then
+        echo "Warning: disable reported failures (agent may not have been linked)" >&2
+    fi
+
+    # 2. Delete the agent file
+    if [[ "$had_file" == true ]]; then
+        rm -f "$agent_file"
+        echo "Removed ${agent_file#"$PROJECT_ROOT/"}"
+    fi
+
+    if [[ "$had_file" == false ]]; then
+        error "Nothing to remove: no .ai-files/agents/$AGENT_NAME(.md) file"
+        exit "$EXIT_EXPECTED_FAILURE"
+    fi
+
+    exit "$EXIT_SUCCESS"
+}
+
+main "$@"

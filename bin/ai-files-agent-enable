@@ -1,0 +1,287 @@
+#!/usr/bin/env bash
+#
+# ai-files-agent-enable - Enable an agent by creating symlinks
+#
+# This script creates symlinks from .claude/agents/ and/or .kilo/agents/
+# or .opencode/agents/ or .agents/agents/ to agent definitions (.md files)
+# in .ai-files/agents/.
+#
+# Agents are opt-in: nothing is linked by default — this script is the
+# activation path.
+#
+# Usage: ai-files-agent-enable <agent-name> [OPTIONS]
+
+set -euo pipefail
+
+readonly EXIT_SUCCESS=0
+readonly EXIT_INVALID_AGENT=1
+readonly EXIT_PERMISSION=2
+readonly EXIT_ERROR=3
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+NC='\033[0m'
+
+# Resolve script location
+SCRIPT_PATH="$0"
+while [ -h "$SCRIPT_PATH" ]; do
+    DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+    SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+    [[ "$SCRIPT_PATH" != /* ]] && SCRIPT_PATH="$DIR/$SCRIPT_PATH"
+done
+SELF_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+PROJECT_ROOT="$(cd "$SELF_DIR/.." && pwd)"
+
+# Command-line options
+CLAUDE_ONLY=false
+KILO_ONLY=false
+OPENCODE_ONLY=false
+AGENTS_ONLY=false
+AGENT_NAME=""
+
+error() {
+    echo -e "${RED}Error:${NC} $1" >&2
+}
+
+success() {
+    echo -e "${GREEN}✓${NC} $1"
+}
+
+info() {
+    echo "  $1"
+}
+
+show_help() {
+    cat <<EOF
+Usage: ai-files agent enable <agent-name> [OPTIONS]
+
+Enable an agent by creating symlinks in target directories.
+Agents are opt-in — none are linked by default.
+
+Arguments:
+  agent-name              Qualified name (e.g. ag-kit/debugger) or bare leaf
+                          name (e.g. debugger) of the agent to enable
+
+Options:
+  --claude-only           Enable only for Claude (.claude/agents/)
+  --kilo-only             Enable only for Kilo (.kilo/agents/)
+  --opencode-only         Enable only for OpenCode (.opencode/agents/)
+  --agents-only           Enable only for Agents (.agents/agents/)
+  -h, --help              Show this help message
+
+Examples:
+  ai-files agent enable code-reviewer
+  ai-files agent enable ag-kit/debugger
+  ai-files agent enable debugger --claude-only
+
+Agents are sourced from:
+  - .ai-files/agents/ (top-level *.md and namespace dirs like ag-kit/)
+EOF
+}
+
+find_agent_source() {
+    local name="$1"
+    local warehouse="$PROJECT_ROOT/.ai-files/agents"
+
+    # 1. Exact path as given (e.g. ag-kit/debugger.md or code-reviewer.md)
+    if [ -f "$warehouse/$name" ]; then
+        echo "$warehouse/$name"
+        return
+    fi
+
+    # 2. With .md appended (e.g. code-reviewer -> code-reviewer.md)
+    if [ -f "$warehouse/$name.md" ]; then
+        echo "$warehouse/$name.md"
+        return
+    fi
+
+    # 3. Bare leaf name -> unique namespace match (<ns>/<name>.md).
+    #    mindepth 2 keeps top-level files out (step 2 covers them), so a
+    #    top-level file is never reported as its own ambiguous match.
+    if [[ "$name" != */* ]]; then
+        local matches=()
+        while IFS= read -r -d '' file; do
+            local leaf
+            leaf=$(basename "$file" .md)
+            if [ "$leaf" = "$name" ]; then
+                matches+=("$file")
+            fi
+        done < <(find "$warehouse" -mindepth 2 -maxdepth 2 -name '*.md' -print0 2>/dev/null)
+
+        if [ ${#matches[@]} -eq 1 ]; then
+            echo "${matches[0]}"
+            return
+        elif [ ${#matches[@]} -gt 1 ]; then
+            error "Multiple matches for '$name'. Use qualified path:"
+            for m in "${matches[@]}"; do
+                local rel="${m#"$warehouse/"}"
+                echo "  - ${rel%.md}" >&2
+            done
+            echo ""
+            return
+        fi
+    fi
+
+    echo ""
+}
+
+get_symlink_target() {
+    local source_path="$1"
+    local target_dir="$2"
+
+    realpath --relative-to="$target_dir" "$source_path"
+}
+
+enable_agent_in_dir() {
+    local source_path="$2"
+    local target_dir="$3"
+    local leaf_name="${source_path##*/}"
+    local target_path="$target_dir/$leaf_name"
+
+    # Create target directory if it doesn't exist
+    if [ ! -d "$target_dir" ]; then
+        mkdir -p "$target_dir" 2>/dev/null || {
+            error "Cannot create target directory: $target_dir"
+            return "$EXIT_PERMISSION"
+        }
+    fi
+
+    # Check if symlink already exists
+    if [ -L "$target_path" ]; then
+        if [ -e "$target_path" ]; then
+            local resolved
+            resolved=$(readlink -f "$target_path" 2>/dev/null || true)
+            if [ "$resolved" = "$source_path" ]; then
+                info "Already enabled: ${target_path#"$PROJECT_ROOT/"}"
+                return 0
+            else
+                info "Replacing: ${target_path#"$PROJECT_ROOT/"} was pointing to ${resolved#"$PROJECT_ROOT/"}"
+                rm -f "$target_path" 2>/dev/null || true
+            fi
+        else
+            # Broken symlink, remove it
+            rm -f "$target_path" 2>/dev/null || true
+        fi
+    elif [ -e "$target_path" ]; then
+        error "Path exists but is not a symlink: $target_path"
+        return "$EXIT_ERROR"
+    fi
+
+    # Get relative symlink target
+    local relative_target
+    relative_target=$(get_symlink_target "$source_path" "$target_dir")
+
+    # Create symlink
+    ln -s "$relative_target" "$target_path" 2>/dev/null || {
+        error "Failed to create symlink in $(basename "$target_dir")"
+        return "$EXIT_ERROR"
+    }
+
+    local rel_path="${target_path#"$PROJECT_ROOT/"}"
+    success "Created $rel_path"
+    return 0
+}
+
+parse_arguments() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --claude-only)
+                CLAUDE_ONLY=true
+                ;;
+            --kilo-only)
+                KILO_ONLY=true
+                ;;
+            --opencode-only)
+                OPENCODE_ONLY=true
+                ;;
+            --agents-only)
+                AGENTS_ONLY=true
+                ;;
+            -h|--help)
+                show_help
+                exit "$EXIT_SUCCESS"
+                ;;
+            -*)
+                error "Unknown option: $1"
+                show_help
+                exit "$EXIT_ERROR"
+                ;;
+            *)
+                if [ -z "$AGENT_NAME" ]; then
+                    AGENT_NAME="$1"
+                else
+                    error "Unexpected argument: $1"
+                    show_help
+                    exit "$EXIT_ERROR"
+                fi
+                ;;
+        esac
+        shift
+    done
+
+    if [ -z "$AGENT_NAME" ]; then
+        error "Agent name is required"
+        show_help
+        exit "$EXIT_ERROR"
+    fi
+
+    local only_count=0
+    if [[ "$CLAUDE_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [[ "$KILO_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [[ "$OPENCODE_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [[ "$AGENTS_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [ "$only_count" -gt 1 ]; then
+        error "Options --claude-only, --kilo-only, --opencode-only, and --agents-only are mutually exclusive"
+        exit "$EXIT_ERROR"
+    fi
+}
+
+main() {
+    parse_arguments "$@"
+
+    # Find agent source
+    local agent_source
+    agent_source=$(find_agent_source "$AGENT_NAME")
+
+    if [ -z "$agent_source" ]; then
+        error "Agent not found: $AGENT_NAME"
+        echo "" >&2
+        echo "Available agents:" >&2
+        find "$PROJECT_ROOT/.ai-files/agents" -mindepth 1 -maxdepth 2 -name '*.md' -print0 2>/dev/null |
+        while IFS= read -r -d '' file; do
+            local rel="${file#"$PROJECT_ROOT/.ai-files/agents/"}"
+            echo "  - ${rel%.md}" >&2
+        done
+        echo "" >&2
+        echo "Tip: Use qualified path for namespaced agents (e.g. ag-kit/debugger)" >&2
+        exit "$EXIT_INVALID_AGENT"
+    fi
+
+    echo "Enabling agent: $AGENT_NAME"
+
+    # Enable in Claude
+    if [[ "$KILO_ONLY" != true ]] && [[ "$OPENCODE_ONLY" != true ]] && [[ "$AGENTS_ONLY" != true ]]; then
+        enable_agent_in_dir "$AGENT_NAME" "$agent_source" "$PROJECT_ROOT/.claude/agents"
+    fi
+
+    # Enable in Kilo
+    if [[ "$CLAUDE_ONLY" != true ]] && [[ "$OPENCODE_ONLY" != true ]] && [[ "$AGENTS_ONLY" != true ]]; then
+        enable_agent_in_dir "$AGENT_NAME" "$agent_source" "$PROJECT_ROOT/.kilo/agents"
+    fi
+
+    # Enable in OpenCode
+    if [[ "$CLAUDE_ONLY" != true ]] && [[ "$KILO_ONLY" != true ]] && [[ "$AGENTS_ONLY" != true ]]; then
+        enable_agent_in_dir "$AGENT_NAME" "$agent_source" "$PROJECT_ROOT/.opencode/agents"
+    fi
+
+    # Enable in Agents
+    if [[ "$CLAUDE_ONLY" != true ]] && [[ "$KILO_ONLY" != true ]] && [[ "$OPENCODE_ONLY" != true ]]; then
+        enable_agent_in_dir "$AGENT_NAME" "$agent_source" "$PROJECT_ROOT/.agents/agents"
+    fi
+
+    echo ""
+    success "Agent enabled successfully"
+}
+
+main "$@"

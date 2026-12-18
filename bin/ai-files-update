@@ -1736,34 +1736,7 @@ cmd_link_claude() {
         process_dotclaude_entry "$dotclaude_source" "$claude_target" "$relative_path"
     done 3< <(find_linkable "$dotclaude_source")
 
-    # Also create symlinks from .ai-files/agents/, .ai-files/skills/ to .claude/
-    # Process agents
-    if [[ -d "$GIT_ROOT/.ai-files/agents" ]]; then
-        while IFS= read -r -d '' entry; do
-            local basename_entry
-            basename_entry="$(basename "$entry")"
-            local target_file="$claude_target/agents/$basename_entry"
-            local target_dir
-            target_dir="$(dirname "$target_file")"
-            mkdir -p "$target_dir"
-            # Check if symlink already exists and points to the same target
-            if [[ -L "$target_file" ]]; then
-                local existing_abs
-                existing_abs="$(readlink -m "$target_file")"
-                local entry_abs
-                entry_abs="$(cd "$(dirname "$entry")" 2>/dev/null && pwd)/$(basename "$entry")"
-                if [[ "$existing_abs" == "$entry_abs" ]]; then
-                    continue
-                fi
-            fi
-            # Create symlink if it doesn't exist or AUTO_YES is set
-            if [[ "$AUTO_YES" == "true" || ! -L "$target_file" ]]; then
-                rm -rf "$target_file" 2>/dev/null
-                ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
-            fi
-        done < <(find "$GIT_ROOT/.ai-files/agents" -mindepth 1 -maxdepth 1 -print0 | sort -z)
-    fi
-
+    # Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
     # Process skills from .ai-files/skills/ (only default skills)
     if [[ -d "$GIT_ROOT/.ai-files/skills" ]]; then
         mkdir -p "$claude_target/skills"
@@ -1943,33 +1916,7 @@ cmd_link_kilo() {
         echo "    Consider: rm -rf $kilo_target/node_modules (runtime artifact, will be reinstalled)"
     fi
 
-    # Also create symlinks from .ai-files/agents/, .ai-files/skills/, .ai-files/rules/ to .kilo/
-    # Process agents
-    if [[ -d "$GIT_ROOT/.ai-files/agents" ]]; then
-        while IFS= read -r -d '' entry; do
-            local basename_entry
-            basename_entry="$(basename "$entry")"
-            local target_file="$kilo_target/agents/$basename_entry"
-            local target_dir
-            target_dir="$(dirname "$target_file")"
-            mkdir -p "$target_dir"
-            # Check if symlink already exists and points to the same target
-            if [[ -L "$target_file" ]]; then
-                local existing_abs
-                existing_abs="$(readlink -m "$target_file")"
-                local entry_abs
-                entry_abs="$(cd "$(dirname "$entry")" 2>/dev/null && pwd)/$(basename "$entry")"
-                if [[ "$existing_abs" == "$entry_abs" ]]; then
-                    continue
-                fi
-            fi
-            # Create symlink if it doesn't exist or AUTO_YES is set
-            if [[ "$AUTO_YES" == "true" || ! -L "$target_file" ]]; then
-                rm -rf "$target_file" 2>/dev/null
-                ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
-            fi
-        done < <(find "$GIT_ROOT/.ai-files/agents" -mindepth 1 -maxdepth 1 -print0 | sort -z)
-    fi
+    # Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
 
     # Process skills (only if not already symlinked from dotkilo)
     if [[ -d "$GIT_ROOT/.ai-files/skills" && ! -L "$kilo_target/skills" ]]; then
@@ -2176,34 +2123,7 @@ cmd_link_opencode() {
         process_dotclaude_entry "$dotopencode_source" "$opencode_target" "$relative_path"
     done 3< <(find_linkable "$dotopencode_source")
 
-    # Also create symlinks from .ai-files/agents/, .ai-files/skills/, .ai-files/rules/ to .opencode/
-    # Process agents
-    if [[ -d "$GIT_ROOT/.ai-files/agents" ]]; then
-        while IFS= read -r -d '' entry; do
-            local basename_entry
-            basename_entry="$(basename "$entry")"
-            local target_file="$opencode_target/agents/$basename_entry"
-            local target_dir
-            target_dir="$(dirname "$target_file")"
-            mkdir -p "$target_dir"
-            # Check if symlink already exists and points to the same target
-            if [[ -L "$target_file" ]]; then
-                local existing_abs
-                existing_abs="$(readlink -m "$target_file")"
-                local entry_abs
-                entry_abs="$(cd "$(dirname "$entry")" 2>/dev/null && pwd)/$(basename "$entry")"
-                if [[ "$existing_abs" == "$entry_abs" ]]; then
-                    continue
-                fi
-            fi
-            # Create symlink if it doesn't exist or AUTO_YES is set
-            if [[ "$AUTO_YES" == "true" || ! -L "$target_file" ]]; then
-                rm -rf "$target_file" 2>/dev/null
-                ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
-            fi
-        done < <(find "$GIT_ROOT/.ai-files/agents" -mindepth 1 -maxdepth 1 -print0 | sort -z)
-    fi
-
+    # Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
     # Process skills (only if not already symlinked from dotopencode)
     if [[ -d "$GIT_ROOT/.ai-files/skills" && ! -L "$opencode_target/skills" ]]; then
         mkdir -p "$opencode_target/skills"

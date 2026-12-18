@@ -75,7 +75,7 @@ mkdir -p "$FIX/skills/alpha" "$FIX/skills/fancy"
 printf -- '---\nname: alpha\ndescription: Alpha desc\n---\nbody\n' > "$FIX/skills/alpha/SKILL.md"
 printf -- '---\nname: Fancy.Pkg!\ndescription: Fancy desc\n---\nbody\n' > "$FIX/skills/fancy/SKILL.md"
 git -C "$FIX" add -A
-git -C "$FIX" -c user.email=t@example.com -c user.name=T commit -qm snapshot
+git -C "$FIX" -c user.email=t@example.com -c user.name=T commit --no-gpg-sign -qm snapshot
 
 FAKE_GIT_URL="https://gitlab.example/octo/widgets.git"
 HB="$BASE/home"

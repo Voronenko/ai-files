@@ -154,8 +154,8 @@ expect "l1 default skill linked" \
     test "$(rl "$P/.claude/skills/alpha-skill")" = "$P/.ai-files/skills/alpha-skill"
 expect "l1 vendored skills stay unlisted (not linked)" \
     bash -c "test ! -e '$P/.claude/skills/tool-vendor' && test ! -e '$P/.claude/skills/tool'"
-expect "l1 agent linked" \
-    test "$(rl "$P/.claude/agents/helper.md")" = "$P/.ai-files/agents/helper.md"
+expect "l1 agents NOT linked (opt-in since agents-management)" \
+    test ! -e "$P/.claude/agents/helper.md"
 expect "l1 settings.local.json copied, not symlinked" \
     bash -c "test -f '$P/.claude/settings.local.json' && test ! -L '$P/.claude/settings.local.json' && test \"\$(cat '$P/.claude/settings.local.json')\" = perms"
 
