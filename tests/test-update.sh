@@ -43,6 +43,13 @@ printf 'perms\n'   > "$DIST/.ai-files/dotclaude/settings.local.json"
 ln -s ../VERSION "$DIST/.ai-files/dotclaude/version-link"
 printf 'k\n' > "$DIST/.ai-files/dotkilo/kfile"
 printf 'o\n' > "$DIST/.ai-files/dotopencode/ofile"
+# OMO (oh-my-opencode-slim): nested project-level prompt override shipped to client
+# repos, mirroring config/opencode/oh-my-opencode/project/ rendered by prepare-dist.
+mkdir -p "$DIST/.ai-files/dotopencode/oh-my-opencode-slim"
+printf '# Orchestrator: Delegation Only\n' > "$DIST/.ai-files/dotopencode/oh-my-opencode-slim/orchestrator_append.md"
+# dist/.opencode carries the same dir symlink as the real dist layout (create-symlinks),
+# so `files` syncs it and link-opencode must skip entries already reachable through it.
+ln -sfn ../.ai-files/dotopencode/oh-my-opencode-slim "$DIST/.opencode/oh-my-opencode-slim"
 printf 'opencode-dist\n' > "$DIST/.opencode/README.md"
 printf 'kilo-dist\n'     > "$DIST/.kilo/README.md"
 printf 'tpl\n'          > "$DIST/.ai-files/dotspecify/templates/tpl.md"
@@ -254,6 +261,32 @@ expect "o1 rules linked" \
     test "$(rl "$P/.opencode/rules/r1.md")" = "$P/.ai-files/rules/r1.md"
 expect "o1 default skill linked" \
     test "$(rl "$P/.opencode/skills/alpha-skill")" = "$P/.ai-files/skills/alpha-skill"
+
+echo "=== O3: OMO nested prompt overrides (oh-my-opencode-slim) ==="
+new_proj o3 with-yaml
+populate
+run_upd link-opencode -y
+expect "o3 exits 0" test "$RC" -eq 0
+expect "o3 nested override readable through synced symlink" \
+    grep -q "Delegation Only" "$P/.opencode/oh-my-opencode-slim/orchestrator_append.md"
+expect "o3 synced source stays a regular file (no rewrite through symlink)" \
+    test -f "$P/.ai-files/dotopencode/oh-my-opencode-slim/orchestrator_append.md" && test ! -L "$P/.ai-files/dotopencode/oh-my-opencode-slim/orchestrator_append.md"
+expect "o3 no broken symlinks under .opencode" \
+    bash -c "! find -L '$P/.opencode' -type l 2>/dev/null | grep -q ."
+run_upd link-opencode -y
+expect "o3 re-run is idempotent, source still intact" \
+    test -f "$P/.ai-files/dotopencode/oh-my-opencode-slim/orchestrator_append.md" && grep -q "Delegation Only" "$P/.opencode/oh-my-opencode-slim/orchestrator_append.md"
+expect "o3 machine-global OMO warehouse never provisioned" \
+    bash -c "! test -e '$P/.ai-files/dotopencode/oh-my-opencode' && ! test -e '$P/.opencode/oh-my-opencode'"
+# Local first: OMO configs are provisioned from the client repo's OWN .ai-files/
+# copy (made by `ai-files update files`), never linked back into the main
+# ai-files repo — the dir symlink must be relative and resolve under $P.
+expect "o3 dir symlink is relative into client-local .ai-files" \
+    test "$(readlink "$P/.opencode/oh-my-opencode-slim")" = "../.ai-files/dotopencode/oh-my-opencode-slim"
+expect "o3 provisioned file resolves inside the client repo" \
+    bash -c "case \"\$(readlink -f '$P/.opencode/oh-my-opencode-slim/orchestrator_append.md')\" in '$P'/*) true ;; *) false ;; esac"
+expect "o3 no provisioning link points into the main ai-files repo" \
+    bash -c "! find '$P/.opencode' -type l -exec readlink {} \; 2>/dev/null | grep -q '$REPO_ROOT'"
 
 echo "=== O2: runtime artifacts skipped in candidate scan ==="
 mkdir -p "$P/.opencode/node_modules"

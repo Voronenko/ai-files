@@ -200,6 +200,10 @@ graph TD
    - `CLAUDE.md` → `./dist/CLAUDE.md`
    - `COMMON_CODE_TASKS.md` → `./dist/.ai-files/COMMON_CODE_TASKS.md`
    - `config/claude/*` → `./dist/.ai-files/dotclaude/`
+   - `config/opencode/*` → `./dist/.ai-files/dotopencode/` — except
+     `config/opencode/oh-my-opencode/` (machine-global OMO config, see `config-opencode`);
+     only `config/opencode/oh-my-opencode/project/` is overlaid into `dotopencode/`
+     so per-repo `.opencode/oh-my-opencode-slim/` prompt overrides reach client repos
    - `rules/` → `./dist/.ai-files/rules/`
    - `commands/` → `./dist/.ai-files/commands/`
    - `skills/` → `./dist/.ai-files/skills/`

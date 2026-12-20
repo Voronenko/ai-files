@@ -1,0 +1,149 @@
+{
+  // oh-my-opencode-slim (OMO slim) user config.
+  // Deployed by `make config-opencode` as:
+  //   ~/.config/opencode/oh-my-opencode-slim.jsonc  <- this file
+  //   ~/.config/opencode/oh-my-opencode-slim/       <- ./oh-my-opencode-slim/ (prompt overrides)
+  // Schema + docs: https://github.com/alvinunreal/oh-my-opencode-slim (docs/configuration.md)
+  "$schema": "https://unpkg.com/oh-my-opencode-slim@latest/oh-my-opencode-slim.schema.json",
+  "preset": "deepseek-zai",
+  // Custom subagents (root layer; applies on top of any preset).
+  // Name rules: /^[a-z][a-z0-9_-]*$/, not a builtin, no `councillor-` prefix. `model` required
+  // unless `inheritModelFrom` is set. Long prompts live in oh-my-opencode-slim/<agent>.md.
+  "agents": {
+    "code-reviewer": {
+      "inheritModelFrom": "session",
+      "description": "Review completed work against the plan and coding standards; read-only, reports Critical/Important/Suggestion findings, does not edit.",
+      "permission": { "*": "deny", "read": "allow", "glob": "allow", "grep": "allow" },
+      "color": "#f59e0b"
+    },
+    "github-workflow-builder": {
+      "model": "zai-coding-plan/glm-5.3",
+      "description": "Create, modify, or optimize GitHub Actions workflows and Docker CI/CD pipelines (builds, registries, artifacts, secrets).",
+      "color": "#06b6d4"
+    }
+  },
+  "presets": {
+    "deepseek-zai": {
+      "orchestrator": {
+        "model": "zai-coding-plan/glm-5.3",
+        "variant": "high",
+        "skills": ["*", "!make-interfaces-feel-better"],
+        "mcps": ["*", "!context7", "!gh_app", "!repo_memory"]
+      },
+      "oracle": {
+        "model": "zai-coding-plan/glm-5.4",
+        "variant": "high",
+        "skills": ["ce-brainstorm", "workers-best-practices", "web-perf"],
+        "mcps": ["codegraph", "searxng", "crawl4ai", "repo_memory"]
+      },
+      "librarian": {
+        "model": "deepseek/deepseek-flash",
+        "variant": "low",
+        "skills": ["customer-research"],
+        "mcps": ["context7", "gh_app", "searxng", "crawl4ai"]
+      },
+      "explorer": {
+        "model": "deepseek/deepseek-flash",
+        "variant": "low",
+        "skills": [],
+        "mcps": ["codegraph", "repo_memory"]
+      },
+      "designer": {
+        "model": "zai-coding-plan/glm-5.4",
+        "variant": "medium",
+        "skills": [
+          "make-interfaces-feel-better",
+          "better-icons",
+          "vue",
+          "nuxt",
+          "motion",
+          "image",
+          "marketing-psychology",
+          "video"
+        ],
+        "mcps": ["codegraph"]
+      },
+      "fixer": {
+        "model": "zai-coding-plan/glm-5.3",
+        "variant": "high",
+        "skills": ["vitest", "pnpm", "vite", "tsdown"],
+        "mcps": ["codegraph", "searxng", "crawl4ai", "repo_memory"]
+      }
+    },
+    "deepseek-zai-v2": {
+      "orchestrator": {
+        "model": "zai-coding-plan-v2/glm-5.3",
+        "variant": "high",
+        "skills": ["*", "!make-interfaces-feel-better"],
+        "mcps": ["*", "!context7", "!gh_app", "!repo_memory"]
+      },
+      "oracle": {
+        "model": "zai-coding-plan-v2/glm-5.3-flash",
+        "variant": "high",
+        "skills": ["ce-brainstorm", "workers-best-practices", "web-perf"],
+        "mcps": ["codegraph", "searxng", "crawl4ai", "repo_memory"]
+      },
+      "librarian": {
+        "model": "deepseek/deepseek-flash",
+        "variant": "low",
+        "skills": ["customer-research"],
+        "mcps": ["context7", "gh_app", "searxng", "crawl4ai"]
+      },
+      "explorer": {
+        "model": "deepseek/deepseek-flash",
+        "variant": "low",
+        "skills": [],
+        "mcps": ["codegraph", "repo_memory"]
+      },
+      "designer": {
+        "model": "zai-coding-plan-v2/glm-5.3-flash",
+        "variant": "medium",
+        "skills": [
+          "make-interfaces-feel-better",
+          "better-icons",
+          "vue",
+          "nuxt",
+          "motion",
+          "image",
+          "marketing-psychology",
+          "video"
+        ],
+        "mcps": ["codegraph"]
+      },
+      "fixer": {
+        "model": "zai-coding-plan-v2/glm-5.3",
+        "variant": "high",
+        "skills": ["vitest", "pnpm", "vite", "tsdown"],
+        "mcps": ["codegraph", "searxng", "crawl4ai", "repo_memory"]
+      }
+    }
+  },
+  // Council (docs/council.md): parallel councillor seats the orchestrator can dispatch
+  // for second opinions (keywords trigger injection; seats register as councillor-<name>).
+  // Synthesizer model is NOT set here - it goes through the normal agent system
+  // (presets.<x>.council / agents.council); defaults apply.
+  "council": {
+    "default_preset": "default",
+    "presets": {
+      "default": {
+        "alpha": { "model": "zai-coding-plan/glm-5.3", "variant": "high" },
+        "beta": { "model": "moonshotai/kimi-k3" },
+        "gamma": { "model": "deepseek/deepseek-flash" }
+      }
+    }
+  },
+  "multiplexer": {
+    "type": "kitty",
+    "socket": "/dev/shm/kitty",
+    "layout": "tiled"
+  },
+  "companion": {
+    "enabled": true,
+    "position": "bottom-right",
+    "size": "medium",
+    "gifPack": "default",
+    "loopStyle": "classic",
+    "speed": 1,
+    "debug": false
+  }
+}

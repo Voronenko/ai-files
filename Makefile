@@ -81,9 +81,16 @@ prepare-dist: publish-spec-kit publish-commands publish-memory-bank publish-prom
 	@if [ -d "config/claude" ]; then \
 		mkdir -p ./dist/.ai-files/dotclaude && cp -r config/claude/* ./dist/.ai-files/dotclaude/; \
 	fi
-	# opencode specific configs
+	# opencode specific configs. config/opencode/oh-my-opencode/ is machine-global
+	# (deployed by `make config-opencode`) and is NOT rendered into repos; only its
+	# project/ subtree is, so per-repo .opencode/oh-my-opencode-slim/ prompt
+	# overrides reach client repos (OMO reads them nearest-first).
 	@if [ -d "config/opencode" ]; then \
 		cp -r config/opencode/* ./dist/.ai-files/dotopencode/; \
+		rm -rf ./dist/.ai-files/dotopencode/oh-my-opencode; \
+		if [ -d "config/opencode/oh-my-opencode/project" ]; then \
+			cp -r config/opencode/oh-my-opencode/project/. ./dist/.ai-files/dotopencode/; \
+		fi; \
 	fi
 	# agents specific configs
 	@if [ -d "config/agents" ]; then \
@@ -340,11 +347,14 @@ create-symlinks:
 		' sh {} +; \
 	fi
 	# Link everything from dist/.ai-files/dotopencode/ to dist/.opencode/
-	@if [ -d "dist/.ai-files/dotopencode" ]; then \
+	# SKIP when dist/.opencode is itself a symlink to dotopencode (the normal
+	# state): linking through the symlink would create self-referential links
+	# INSIDE dotopencode, which then propagate to client repos via `files`.
+	@if [ -d "dist/.ai-files/dotopencode" ] && [ ! -L "dist/.opencode" ]; then \
 		find dist/.ai-files/dotopencode -mindepth 1 -maxdepth 1 ! -name "skills" ! -name "commands" ! -name "rules" ! -name "agents" -exec sh -c '\
 			for f do \
 				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.opencode/$$base"; \
+				ln -sfrn "$$f" "dist/.opencode/$$base"; \
 			done \
 		' sh {} +; \
 	fi
@@ -1363,7 +1373,9 @@ config-reasonix:
 
 # OpenCode config files managed as symlinks: ~/.config/opencode/<name> -> ~/keyfiles/dotopencode/<name>.
 # Extend this list to manage additional files; the config-opencode target loops over it.
-OPENCODE_CONFIG_FILES ?= opencode.jsonc tui.json oh-my-opencode-slim.json
+# OMO (oh-my-opencode-slim) config is NOT here: it is versioned in this repo under
+# config/opencode/oh-my-opencode/ and linked in the second loop below.
+OPENCODE_CONFIG_FILES ?= opencode.jsonc tui.json
 
 # Ensure each file in ~/.config/opencode/ is a symlink to ~/keyfiles/dotopencode/<name>.
 # - If the keyfiles source exists: an existing target (file or wrong link) is backed
@@ -1376,9 +1388,9 @@ config-opencode:
 	SRC_DIR="$(HOME)/keyfiles/dotopencode"; \
 	mkdir -p "$$OC_HOME" "$$SRC_DIR"; \
 	link_one() { \
-		name="$$1"; \
+		name="$$1"; src_dir="$$2"; \
 		CONFIG="$$OC_HOME/$$name"; \
-		SOURCE="$$SRC_DIR/$$name"; \
+		SOURCE="$$src_dir/$$name"; \
 		if [ -L "$$CONFIG" ] && [ "$$(readlink -f "$$CONFIG")" = "$$(readlink -f "$$SOURCE")" ]; then \
 			echo "✅ opencode $$name already links to $$SOURCE"; \
 		elif [ ! -e "$$SOURCE" ] && [ -f "$$CONFIG" ] && [ ! -L "$$CONFIG" ]; then \
@@ -1394,7 +1406,9 @@ config-opencode:
 			echo "✅ Created symlink: $$CONFIG -> $$SOURCE"; \
 		fi; \
 	}; \
-	for name in $(OPENCODE_CONFIG_FILES); do link_one "$$name"; done
+	for name in $(OPENCODE_CONFIG_FILES); do link_one "$$name" "$$SRC_DIR"; done; \
+	OMO_SRC="$(CURDIR)/config/opencode/oh-my-opencode"; \
+	for name in oh-my-opencode-slim.jsonc oh-my-opencode-slim; do link_one "$$name" "$$OMO_SRC"; done
 
 install-gemini-cli:
 	npm install -g @google/gemini-cli

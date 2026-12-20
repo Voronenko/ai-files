@@ -1368,6 +1368,17 @@ process_dotclaude_entry() {
         return
     fi
 
+    # Target parent reached through a dir symlink (e.g. .opencode/oh-my-opencode-slim
+    # -> ../.ai-files/dotopencode/oh-my-opencode-slim, synced by `files` from
+    # dist/.opencode): entries under it are already reachable, and ln -fr would
+    # resolve the PHYSICAL dir and rewrite the source file as a self-link.
+    if [[ -L "$(dirname "$target_file")" ]]; then
+        if [[ "$VERBOSE" == "true" ]]; then
+            echo "  ⏭️  Parent is a symlink; already reachable: $target_display/$relative_path"
+        fi
+        return
+    fi
+
     # Create target directory if needed
     local target_dir
     target_dir="$(dirname "$target_file")"
