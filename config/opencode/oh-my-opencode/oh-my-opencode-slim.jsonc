@@ -111,7 +111,7 @@
         "mcps": ["codegraph"]
       },
       "fixer": {
-        "model": "zai-coding-plan-v2/glm-5.3",
+        "model": "zai-coding-plan-v2/glm-5.3-flash",
         "variant": "high",
         "skills": ["vitest", "pnpm", "vite", "tsdown"],
         "mcps": ["codegraph", "searxng", "crawl4ai", "repo_memory"]
