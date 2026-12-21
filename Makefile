@@ -18,6 +18,7 @@ clean:
 	mkdir -p ./dist/.ai-files/dotopencode/commands
 	# agents support
 	mkdir -p ./dist/.ai-files/dotagents/commands
+	mkdir -p ./dist/.ai-files/dotagents/agents
 	# Create empty skills directories (will be populated with individual symlinks later)
 	# dotclaude/skills is populated by publish-spec-kit-claude
 	mkdir -p dist/.ai-files/dotkilo/skills
@@ -92,9 +93,14 @@ prepare-dist: publish-spec-kit publish-commands publish-memory-bank publish-prom
 			cp -r config/opencode/oh-my-opencode/project/. ./dist/.ai-files/dotopencode/; \
 		fi; \
 	fi
-	# agents specific configs
+	# agents specific configs (Antigravity / .agents/)
+	# Default native agent set from config/default/agents/, then
+	# overlay config/agents/* when present so Antigravity-specific overrides win.
+	@if [ -d "config/default/agents" ]; then \
+		mkdir -p ./dist/.ai-files/dotagents/agents && cp -r config/default/agents/. ./dist/.ai-files/dotagents/agents/; \
+	fi
 	@if [ -d "config/agents" ]; then \
-		cp -r config/agents/* ./dist/.ai-files/dotagents/; \
+		mkdir -p ./dist/.ai-files/dotagents && cp -r config/agents/* ./dist/.ai-files/dotagents/; \
 	fi
 	@if [ -d "rules" ]; then \
 		cp -r rules ./dist/.ai-files/; \
@@ -373,6 +379,16 @@ create-symlinks:
 			for f do \
 				base=$$(basename "$$f"); \
 				ln -sfr "$$f" "dist/.agents/rules/$$base"; \
+			done \
+		' sh {} +; \
+	fi
+	# Link native agents from dist/.ai-files/dotagents/agents/ to dist/.agents/agents/
+	# (distinct from opt-in warehouse dist/.ai-files/agents/, which stays unlinked)
+	@if [ -d "dist/.ai-files/dotagents/agents" ]; then \
+		find dist/.ai-files/dotagents/agents -mindepth 1 -maxdepth 1 -exec sh -c '\
+			for f do \
+				base=$$(basename "$$f"); \
+				ln -sfr "$$f" "dist/.agents/agents/$$base"; \
 			done \
 		' sh {} +; \
 	fi

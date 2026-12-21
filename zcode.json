@@ -33,6 +33,12 @@
           "graphify-out/graph.json"
         ],
         "enabled": true
+      },
+      "ssh-manager": {
+        "type": "stdio",
+        "command": "mcp-ssh-manager",
+        "args": [],
+        "enabled": true
       }
     }
   }
