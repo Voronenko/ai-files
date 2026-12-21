@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""
+hostsupdater 1.0.0 — manage custom IP -> hostname aliases in /etc/hosts.
+
+Idempotent, agent-friendly hosts alias manager (vagrant-hostsupdater style).
+Every real write is preceded by a timestamped backup; brand-new IP lines are
+appended, edits/removals rewrite the file; writes go through
+`sudo -n /usr/bin/tee` only when the target is not directly writable, and
+untouched lines are preserved byte-for-byte.
+
+CLI and help follow test.txt (repo root). Full help: run `hostsupdater`,
+`hostsupdater help` or `hostsupdater --help`.
+"""
+import argparse
+import getpass
+import ipaddress
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+
+PROG = "hostsupdater"
+VERSION = "1.0.0"
+DEFAULT_FILE = "/etc/hosts"
+DEFAULT_BACKUP_DIR = os.path.expanduser("~/.hostalias-backups")
+FQDN_RE = re.compile(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$")
+IP_ISH_RE = re.compile(r"^[\d.:]+$")
+PROTECTED_IPS = ("127.0.0.1", "127.0.1.1", "::1")
+PROTECTED_NAMES = ("localhost",)
+MARKER = "HOSTALIAS:"
+
+HELP = f"""\
+hostsupdater {VERSION} - manage custom IP -> hostname aliases in /etc/hosts
+
+USAGE
+  hostsupdater [global options] <command> [command arguments]
+
+  Running hostsupdater with no arguments prints this help.
+
+COMMANDS
+  list [-a|--all]
+      List host entries as: line number, IP, hostnames, and any trailing
+      comment (e.g. a VAGRANT or HOSTALIAS marker). Comment and blank lines
+      are hidden unless -a/--all is given.
+
+  add <ip> <name> [<name> ...] [-c|--comment <text>]
+      Idempotent create/update (upsert). If <ip> already has an entry, the
+      missing <name>(s) are merged onto its line; names already present are
+      skipped. If the IP is new, a new line is appended. One IP can serve
+      several hostnames. Aliases: update, modify, upsert, create.
+
+      With -c/--comment, tag the entry with a trailing
+      '# HOSTALIAS: <text>' marker, modeled on the VAGRANT marker, so
+      molecule/vagrant provisioning can identify and later clean up the
+      entries it creates. The tag is set on new lines and on lines already
+      managed by hostsupdater (an existing HOSTALIAS marker is updated). A
+      line carrying a foreign comment such as '# VAGRANT:' is left
+      untouched: its comment is preserved and the requested tag is not
+      forced onto it.
+
+  remove <ip> [<name> ...]
+  remove <name> [<name> ...]
+      Remove hostnames, or an entire IP entry.
+        remove <ip>                 remove all line(s) for that IP
+        remove <ip> <name>...       remove those names from the IP's lines
+        remove <name>...            remove those names from any entry
+      If a line loses all of its names it is deleted. A hostname present on
+      several lines/IPs is removed from all of them; use the
+      `remove <ip> <name>` form to target a single IP. Aliases: rm, delete,
+      del, erase. Removal is idempotent: removing an absent name/entry is
+      not an error.
+
+  help
+      Print this help text.
+
+GLOBAL OPTIONS (may appear before or after the command)
+  -f, --file <path>   Target hosts file. Default: $HOSTALIAS_FILE or /etc/hosts.
+      --file=<path>   Same as above, equals form.
+  -n, --dry-run       Print the resulting file and the exact tee/sudo command
+                      that would run, without writing anything.
+      --force         Allow removing protected system names/IPs such as
+                      localhost, 127.0.0.1, 127.0.1.1 or ::1.
+  -a, --all           list: also show comment and blank lines with numbers.
+  -c, --comment <text>  add: tag the entry with '# HOSTALIAS: <text>'.
+  -y, --yes           Accepted for compatibility; hostsupdater is
+                      non-interactive and never prompts.
+  -h, --help          Show this help.
+  -V, --version       Show version.
+
+ENVIRONMENT
+  HOSTALIAS_FILE        Default target file (overridden by --file).
+  HOSTALIAS_BACKUP_DIR  Directory for timestamped backups
+                       (default: $HOME/.hostalias-backups).
+
+HOW IT WRITES
+  The hosts file is world-readable, so it is read and transformed in memory.
+  Before a real write the original is copied to a timestamped backup, then
+  the change is applied through tee:
+    brand-new IP line : sudo /usr/bin/tee -a /etc/hosts   (append)
+    edit / removal    : sudo /usr/bin/tee    /etc/hosts   (full-file overwrite)
+  Required sudoers rules (NOPASSWD):
+    Cmnd_Alias HOSTS_UPDATE = /usr/bin/tee /etc/hosts
+    Cmnd_Alias HOSTS_APPEND = /usr/bin/tee -a /etc/hosts
+    slavko ALL=(root) NOPASSWD: HOSTS_UPDATE, HOSTS_APPEND
+  sudo is selected automatically by probing writability: /etc/hosts is not
+  writable by a normal user, so writes go through `sudo /usr/bin/tee`; a
+  writable --file target (e.g. a /tmp test fixture) or root is written
+  directly. No manual sudo/no-sudo flag is required. Lines not touched by an
+  operation are preserved byte-for-byte, including comments, blank lines and
+  VAGRANT markers.
+
+EXAMPLES
+  hostsupdater list
+  hostsupdater list --all
+  hostsupdater add 192.168.56.10 web1.local web1
+  hostsupdater add 192.168.56.91 edu-api.fiks.im
+  hostsupdater remove web1.local
+  hostsupdater remove 192.168.56.91 edu.fiks.im
+  hostsupdater remove 192.168.56.10
+  hostsupdater --dry-run add 10.0.0.5 new.local
+  hostsupdater -f /tmp/hosts.test list
+  hostsupdater -f /tmp/hosts.test add 192.168.56.10 web1.local
+  hostsupdater add 192.168.56.10 web1.local -c "molecule: default / web-1"
+  hostsupdater -f /tmp/hosts.test add 192.168.56.10 web1.local -c "molecule default"
+
+EXIT CODES
+  0  success, no-op (already in desired state), or help shown with no args
+  1  runtime error: protected entry without --force, unreadable file, write failed
+  2  usage error: unknown command/option, or missing/invalid arguments
+"""
+
+
+def die(msg, code=1):
+    print(f"❌ {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def check_ip(value):
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        die(f"invalid ip address: {value!r}", 2)
+
+
+def check_fqdn(value):
+    fqdn = value.lower()
+    if not FQDN_RE.match(fqdn) or ".." in fqdn:
+        die(f"invalid fqdn: {value!r}", 2)
+    return fqdn
+
+
+def parse_entry(line):
+    """Return (canonical_ip, names, comment) or None for non-entry lines."""
+    body = line.rstrip("\n")
+    stripped = body.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    host_part, comment = body, ""
+    hash_pos = body.find("#")
+    if hash_pos != -1:
+        host_part, comment = body[:hash_pos], body[hash_pos + 1:].strip()
+    tokens = host_part.split()
+    if not tokens:
+        return None
+    try:
+        ip = str(ipaddress.ip_address(tokens[0]))
+    except ValueError:
+        return None
+    return ip, tokens[1:], comment
+
+
+def find_entry(lines, ip):
+    """First hosts line for ip → (index, entry); (None, None) if absent."""
+    for i, line in enumerate(lines):
+        e = parse_entry(line)
+        if e and e[0] == ip:
+            return i, e
+    return None, None
+
+
+def format_entry(ip, names, comment):
+    line = f"{ip}\t{' '.join(names)}"
+    if comment:
+        line += f"  # {comment}"
+    return line + "\n"
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError as e:
+        die(f"cannot read {path}: {e}")
+
+
+def backup(path, backup_dir):
+    """Copy the original aside before a real write (see HOW IT WRITES)."""
+    try:
+        os.makedirs(backup_dir, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S.%f")
+        dest = os.path.join(backup_dir, f"hosts-{stamp}")
+        shutil.copy2(path, dest)
+    except OSError as e:
+        die(f"cannot back up {path} to {backup_dir}: {e}")
+    print(f"📄 backup: {dest}")
+
+
+def sudo_tee(path, payload, append):
+    cmd = ["sudo", "-n", "/usr/bin/tee"] + (["-a"] if append else []) + [path]
+    try:
+        r = subprocess.run(cmd, input=payload.encode(),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except OSError:
+        return False
+    return r.returncode == 0
+
+
+def apply_change(args, payload, resulting, append=False):
+    """Backup the original, then apply the change: append (brand-new IP line)
+    or full-file overwrite; direct write when the target is writable, sudo
+    tee otherwise. payload = exact text to write; resulting = full file after
+    the change (what --dry-run shows)."""
+    path = args.file
+    if not append and not payload.endswith("\n"):
+        payload += "\n"
+        resulting += "\n"
+    writable = os.access(path, os.W_OK)
+    if append:
+        via = (f"sudo -n /usr/bin/tee -a {path}" if not writable
+               else f"direct append to {path}")
+    else:
+        via = (f"sudo -n /usr/bin/tee {path}" if not writable
+               else f"direct write to {path}")
+    if args.dry_run:
+        print(f"--- resulting {path} ---")
+        sys.stdout.write(resulting)
+        print(f"--- would apply via: {via} ---")
+        return
+    # ponytail: plain truncate-write, no tmp+rename/locking — matches
+    # vagrant-hostsupdater semantics; add both if corruption ever matters
+    backup(path, os.environ.get("HOSTALIAS_BACKUP_DIR") or DEFAULT_BACKUP_DIR)
+    try:
+        if writable:
+            with open(path, "a" if append else "w", encoding="utf-8") as f:
+                f.write(payload)
+        elif not sudo_tee(path, payload, append):
+            user = getpass.getuser()
+            die(f"cannot write {path}: permission denied and passwordless "
+                f"sudo unavailable.\n"
+                f"Add this to /etc/sudoers.d/ (via visudo) to enable unattended use:\n"
+                f"  Cmnd_Alias HOSTS_UPDATE = /usr/bin/tee /etc/hosts\n"
+                f"  Cmnd_Alias HOSTS_APPEND = /usr/bin/tee -a /etc/hosts\n"
+                f"  {user} ALL=(root) NOPASSWD: HOSTS_UPDATE, HOSTS_APPEND")
+    except OSError as e:
+        die(f"cannot write {path}: {e}")
+
+
+def cmd_list(args):
+    for no, line in enumerate(load(args.file).splitlines(keepends=True), 1):
+        e = parse_entry(line)
+        if e:
+            ip, names, comment = e
+            row = f"{no}\t{ip}\t{' '.join(names)}"
+            if comment:
+                row += f"\t# {comment}"
+            print(row)
+        elif args.all:
+            print(f"{no}\t{line.rstrip(chr(10))}")
+
+
+def cmd_add(args):
+    ip = check_ip(args.ip)
+    names = list(dict.fromkeys(check_fqdn(n) for n in args.names))
+    tag = f"{MARKER} {args.comment}" if args.comment else None
+    orig = load(args.file)
+    lines = orig.splitlines(keepends=True)
+    i, e = find_entry(lines, ip)
+    if e is None:
+        line = format_entry(ip, names, tag)
+        payload = ("" if not lines or lines[-1].endswith("\n") else "\n") + line
+        apply_change(args, payload, orig + payload, append=True)
+        if not args.dry_run:
+            msg = f"✅ added {' '.join(names)} -> {ip}"
+            if tag:
+                msg += f" [{tag}]"
+            print(msg)
+        return
+    have = {n.lower() for n in e[1]}
+    missing = [n for n in names if n not in have]
+    comment, comment_changed = e[2], False
+    if tag is not None and (comment == "" or comment.startswith(MARKER)):
+        comment_changed = comment != tag
+        comment = tag
+    if not missing and not comment_changed:
+        print(f"✅ nothing to do ({' '.join(names)} already on {ip})")
+        return
+    lines[i] = format_entry(ip, list(e[1]) + missing, comment)
+    resulting = "".join(lines)
+    apply_change(args, resulting, resulting)
+    if args.dry_run:
+        return
+    if missing:
+        msg = f"✅ added {' '.join(missing)} -> {ip}"
+        if comment_changed:
+            msg += f" [{tag}]"
+    else:
+        msg = f"✅ tagged {ip} [{tag}]"
+    print(msg)
+
+
+def cmd_remove(args):
+    first, rest = args.targets[0], args.targets[1:]
+    try:
+        ip = str(ipaddress.ip_address(first))
+    except ValueError:
+        if IP_ISH_RE.match(first):
+            die(f"invalid ip address: {first!r}", 2)
+        ip = None
+    names = [check_fqdn(t) for t in (rest if ip is not None else args.targets)]
+    lines = load(args.file).splitlines(keepends=True)
+    name_set = set(names)
+    out, dropped, removed = [], [], []
+    for line in lines:
+        e = parse_entry(line)
+        if not e:
+            out.append(line)
+            continue
+        line_ip, line_names, comment = e
+        if ip is not None and line_ip != ip:
+            out.append(line)
+            continue
+        if ip is not None and not names:      # remove <ip>: whole line(s)
+            dropped.append(line)
+            continue
+        keep = [n for n in line_names if n.lower() not in name_set]
+        if len(keep) == len(line_names):      # nothing to strip here
+            out.append(line)
+            continue
+        removed += [n for n in line_names if n.lower() in name_set]
+        if keep:
+            out.append(format_entry(line_ip, keep, comment))
+        else:
+            dropped.append(line)              # line lost all its names
+    if not dropped and not removed:
+        where = f"no entry for {ip}" if ip is not None and not names \
+            else f"{' '.join(names)} not found"
+        print(f"✅ nothing to remove ({where})")
+        return
+    if not args.force:
+        if any(n in PROTECTED_NAMES for n in names):
+            die("refusing to remove protected name 'localhost' "
+                "without --force")
+        for line in dropped:
+            e = parse_entry(line)
+            if e and (e[0] in PROTECTED_IPS or
+                      any(n.lower() in PROTECTED_NAMES for n in e[1])):
+                die(f"refusing to delete protected entry {e[0]} without --force")
+    resulting = "".join(out)
+    apply_change(args, resulting, resulting)
+    if args.dry_run:
+        return
+    if ip is not None and not names:
+        print(f"✅ removed {len(dropped)} "
+              f"{'line' if len(dropped) == 1 else 'lines'} for {ip}")
+    else:
+        msg = f"✅ removed {' '.join(dict.fromkeys(removed))}"
+        if dropped:
+            msg += (f"; deleted {len(dropped)} emptied "
+                    f"{'line' if len(dropped) == 1 else 'lines'}")
+        print(msg)
+
+
+def cmd_help(args):
+    sys.stdout.write(HELP)
+
+
+class _VersionAction(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        print(f"{PROG} {VERSION}")
+        raise SystemExit(0)
+
+
+class _HelpAction(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        sys.stdout.write(HELP)
+        raise SystemExit(0)
+
+
+def add_globals(p, defaults):
+    """Global options on the main parser (with defaults) and again on every
+    subparser with default=SUPPRESS, so they work before AND after the
+    command; an option given in both places — the later one wins."""
+    sup = argparse.SUPPRESS
+    p.add_argument("-f", "--file", metavar="path",
+                   default=(os.environ.get("HOSTALIAS_FILE") or DEFAULT_FILE)
+                   if defaults else sup)
+    p.add_argument("-n", "--dry-run", action="store_true",
+                   default=False if defaults else sup)
+    p.add_argument("--force", action="store_true",
+                   default=False if defaults else sup)
+    p.add_argument("-a", "--all", action="store_true",
+                   default=False if defaults else sup)
+    p.add_argument("-c", "--comment", metavar="text",
+                   default=None if defaults else sup)
+    p.add_argument("-y", "--yes", action="store_true",
+                   default=False if defaults else sup)
+    p.add_argument("-V", "--version", action=_VersionAction, nargs=0)
+    p.add_argument("-h", "--help", action=_HelpAction, nargs=0)
+
+
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog=PROG, add_help=False,
+        usage=f"{PROG} [global options] <command> [command arguments]",
+        description="manage custom IP -> hostname aliases in /etc/hosts")
+    add_globals(p, defaults=True)
+    sub = p.add_subparsers(dest="command", metavar="<command>")
+    sub.required = True
+
+    def sp(name, aliases, func):
+        s = sub.add_parser(name, aliases=aliases, add_help=False)
+        add_globals(s, defaults=False)
+        s.set_defaults(func=func)
+        return s
+
+    sp("list", [], cmd_list)
+    sp("help", [], cmd_help)
+    add = sp("add", ["update", "modify", "upsert", "create"], cmd_add)
+    add.add_argument("ip")
+    add.add_argument("names", nargs="+")
+    remove = sp("remove", ["rm", "delete", "del", "erase"], cmd_remove)
+    remove.add_argument("targets", nargs="+")
+    return p
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv:
+        sys.stdout.write(HELP)
+        return 0
+    args = build_parser().parse_args(argv)
+    return args.func(args) or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

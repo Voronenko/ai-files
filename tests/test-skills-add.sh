@@ -42,7 +42,7 @@ skill_md() { # <rel-dir> <name> <desc> [internal]
 }
 commit() {
     git -C "$FIX" add -A
-    git -C "$FIX" -c user.email=t@example.com -c user.name=T commit -qm snapshot
+    git -C "$FIX" -c user.email=t@example.com -c user.name=T commit --no-gpg-sign -qm snapshot
 }
 
 skill_md skills/tools-alpha "Alpha Tools" "Alpha desc"

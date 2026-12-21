@@ -1,0 +1,305 @@
+#!/usr/bin/env bash
+#
+# ai-files-agent-disable - Disable an agent by removing symlinks
+#
+# This script removes symlinks from .claude/agents/ and/or .kilo/agents/
+# or .opencode/agents/ or .agents/agents/. When disabling a namespaced
+# agent (<ns>/<name>), a legacy <ns> directory-level symlink (from older
+# builds that linked the whole namespace as one link) is also removed.
+#
+# Usage: ai-files-agent-disable <agent-name> [OPTIONS]
+
+set -euo pipefail
+
+readonly EXIT_SUCCESS=0
+readonly EXIT_INVALID_AGENT=1
+readonly EXIT_ERROR=3
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+# Resolve script location
+SCRIPT_PATH="$0"
+while [ -h "$SCRIPT_PATH" ]; do
+    DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+    SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+    [[ "$SCRIPT_PATH" != /* ]] && SCRIPT_PATH="$DIR/$SCRIPT_PATH"
+done
+SELF_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+PROJECT_ROOT="$(cd "$SELF_DIR/.." && pwd)"
+
+# Command-line options
+CLAUDE_ONLY=false
+KILO_ONLY=false
+OPENCODE_ONLY=false
+AGENTS_ONLY=false
+AGENT_NAME=""
+
+error() {
+    echo -e "${RED}Error:${NC} $1" >&2
+}
+
+success() {
+    echo -e "${GREEN}✓${NC} $1"
+}
+
+info() {
+    echo "  $1"
+}
+
+warn() {
+    echo -e "${YELLOW}Warning:${NC} $1" >&2
+}
+
+show_help() {
+    cat <<EOF
+Usage: ai-files agent disable <agent-name> [OPTIONS]
+
+Disable an agent by removing symlinks from target directories.
+
+Arguments:
+  agent-name              Qualified name (e.g. ag-kit/debugger) or bare leaf
+                          name (e.g. debugger) of the agent to disable
+
+Options:
+  --claude-only           Disable only for Claude (.claude/agents/)
+  --kilo-only             Disable only for Kilo (.kilo/agents/)
+  --opencode-only         Disable only for OpenCode (.opencode/agents/)
+  --agents-only           Disable only for Agents (.agents/agents/)
+  -h, --help              Show this help message
+
+Examples:
+  ai-files agent disable code-reviewer
+  ai-files agent disable ag-kit/debugger
+  ai-files agent disable debugger --claude-only
+
+This only removes symlinks; the agent source files in .ai-files/agents/
+are preserved. For a namespaced agent it also removes a legacy <ns>
+directory-level symlink left by older builds.
+EOF
+}
+
+find_agent_source() {
+    local name="$1"
+    local warehouse="$PROJECT_ROOT/.ai-files/agents"
+
+    # 1. Exact path as given
+    if [ -f "$warehouse/$name" ]; then
+        echo "$warehouse/$name"
+        return
+    fi
+
+    # 2. With .md appended
+    if [ -f "$warehouse/$name.md" ]; then
+        echo "$warehouse/$name.md"
+        return
+    fi
+
+    # 3. Bare leaf name -> unique namespace match
+    if [[ "$name" != */* ]]; then
+        local matches=()
+        while IFS= read -r -d '' file; do
+            local leaf
+            leaf=$(basename "$file" .md)
+            if [ "$leaf" = "$name" ]; then
+                matches+=("$file")
+            fi
+        done < <(find "$warehouse" -mindepth 2 -maxdepth 2 -name '*.md' -print0 2>/dev/null)
+
+        if [ ${#matches[@]} -eq 1 ]; then
+            echo "${matches[0]}"
+            return
+        elif [ ${#matches[@]} -gt 1 ]; then
+            error "Multiple matches for '$name'. Use qualified path:"
+            for m in "${matches[@]}"; do
+                local rel="${m#"$warehouse/"}"
+                echo "  - ${rel%.md}" >&2
+            done
+            echo ""
+            return
+        fi
+    fi
+
+    echo ""
+}
+
+# Remove a legacy <ns> directory-level symlink (older builds linked the
+# whole namespace dir as one link, keeping every agent in it active).
+remove_legacy_ns_link() {
+    local agent_name="$1"
+    local target_dir="$2"
+    local warehouse="$PROJECT_ROOT/.ai-files/agents"
+
+    [[ "$agent_name" == */* ]] || return 0
+    local ns="${agent_name%%/*}"
+    local legacy_link="$target_dir/$ns"
+
+    if [ -L "$legacy_link" ]; then
+        local resolved
+        resolved=$(readlink -f "$legacy_link" 2>/dev/null || true)
+        if [ "$resolved" = "$warehouse/$ns" ]; then
+            rm -f "$legacy_link" 2>/dev/null || return 0
+            warn "Removed legacy namespace link ${legacy_link#"$PROJECT_ROOT/"} (whole-namespace link from an older build)"
+        fi
+    fi
+    return 0
+}
+
+disable_agent_in_dir() {
+    local source_path="$1"
+    local agent_name="$2"
+    local target_dir="$3"
+    local agent_label
+    agent_label=$(basename "$target_dir")
+
+    if [ ! -d "$target_dir" ]; then
+        info "No $agent_label agents directory"
+        return 1
+    fi
+
+    # Find symlink whose resolved target matches source_path
+    local found=false
+    for link in "$target_dir"/*; do
+        [ -L "$link" ] || continue
+        local resolved
+        resolved=$(readlink -f "$link" 2>/dev/null || true)
+        if [ "$resolved" = "$source_path" ]; then
+            rm -f "$link" 2>/dev/null || {
+                error "Failed to remove symlink from $agent_label"
+                return "$EXIT_ERROR"
+            }
+            local rel_path="${link#"$PROJECT_ROOT/"}"
+            success "Removed $rel_path"
+            found=true
+            break
+        fi
+    done
+
+    # Legacy cleanup: whole-namespace dir link from an older build
+    remove_legacy_ns_link "$agent_name" "$target_dir"
+
+    if [[ "$found" == false ]]; then
+        info "Not linked in $agent_label"
+        return 1
+    fi
+
+    return 0
+}
+
+parse_arguments() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --claude-only)
+                CLAUDE_ONLY=true
+                ;;
+            --kilo-only)
+                KILO_ONLY=true
+                ;;
+            --opencode-only)
+                OPENCODE_ONLY=true
+                ;;
+            --agents-only)
+                AGENTS_ONLY=true
+                ;;
+            -h|--help)
+                show_help
+                exit "$EXIT_SUCCESS"
+                ;;
+            -*)
+                error "Unknown option: $1"
+                show_help
+                exit "$EXIT_ERROR"
+                ;;
+            *)
+                if [ -z "$AGENT_NAME" ]; then
+                    AGENT_NAME="$1"
+                else
+                    error "Unexpected argument: $1"
+                    show_help
+                    exit "$EXIT_ERROR"
+                fi
+                ;;
+        esac
+        shift
+    done
+
+    if [ -z "$AGENT_NAME" ]; then
+        error "Agent name is required"
+        show_help
+        exit "$EXIT_ERROR"
+    fi
+
+    local only_count=0
+    if [[ "$CLAUDE_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [[ "$KILO_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [[ "$OPENCODE_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [[ "$AGENTS_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [ "$only_count" -gt 1 ]; then
+        error "Options --claude-only, --kilo-only, --opencode-only, and --agents-only are mutually exclusive"
+        exit "$EXIT_ERROR"
+    fi
+}
+
+main() {
+    parse_arguments "$@"
+
+    # Find agent source
+    local agent_source
+    agent_source=$(find_agent_source "$AGENT_NAME")
+
+    if [ -z "$agent_source" ]; then
+        error "Agent not found: $AGENT_NAME"
+        exit "$EXIT_INVALID_AGENT"
+    fi
+
+    echo "Disabling agent: $AGENT_NAME"
+
+    local claude_disabled=false
+    local kilo_disabled=false
+    local opencode_disabled=false
+    local agents_disabled=false
+
+    # Disable in Claude
+    if [[ "$KILO_ONLY" != true ]] && [[ "$OPENCODE_ONLY" != true ]] && [[ "$AGENTS_ONLY" != true ]]; then
+        if disable_agent_in_dir "$agent_source" "$AGENT_NAME" "$PROJECT_ROOT/.claude/agents"; then
+            claude_disabled=true
+        fi
+    fi
+
+    # Disable in Kilo
+    if [[ "$CLAUDE_ONLY" != true ]] && [[ "$OPENCODE_ONLY" != true ]] && [[ "$AGENTS_ONLY" != true ]]; then
+        if disable_agent_in_dir "$agent_source" "$AGENT_NAME" "$PROJECT_ROOT/.kilo/agents"; then
+            kilo_disabled=true
+        fi
+    fi
+
+    # Disable in OpenCode
+    if [[ "$CLAUDE_ONLY" != true ]] && [[ "$KILO_ONLY" != true ]] && [[ "$AGENTS_ONLY" != true ]]; then
+        if disable_agent_in_dir "$agent_source" "$AGENT_NAME" "$PROJECT_ROOT/.opencode/agents"; then
+            opencode_disabled=true
+        fi
+    fi
+
+    # Disable in Agents
+    if [[ "$CLAUDE_ONLY" != true ]] && [[ "$KILO_ONLY" != true ]] && [[ "$OPENCODE_ONLY" != true ]]; then
+        if disable_agent_in_dir "$agent_source" "$AGENT_NAME" "$PROJECT_ROOT/.agents/agents"; then
+            agents_disabled=true
+        fi
+    fi
+
+    echo ""
+
+    # Check if anything was disabled (legacy cleanup may have run even when
+    # the per-file link was absent — that is still a successful no-op here)
+    if [[ "$claude_disabled" == false ]] && [[ "$kilo_disabled" == false ]] && [[ "$opencode_disabled" == false ]] && [[ "$agents_disabled" == false ]]; then
+        info "Agent was not linked in any target directory"
+        exit "$EXIT_SUCCESS"
+    fi
+
+    success "Agent disabled successfully"
+}
+
+main "$@"

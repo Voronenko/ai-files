@@ -1,0 +1,555 @@
+#!/usr/bin/env bash
+#
+# ai-files-agents - Interactive agent management using fzf
+#
+# This script provides an interactive interface to manage agents
+# (subagent definitions in .ai-files/agents/). It discovers available
+# agents, shows their enabled status, and allows bulk enabling/disabling
+# via fzf selection.
+#
+# Agents are opt-in — none are linked by default.
+#
+# Usage: ai-files agents [OPTIONS]
+
+set -euo pipefail
+
+readonly EXIT_SUCCESS=0
+readonly EXIT_NO_SELECTION=1
+readonly EXIT_FZF_MISSING=2
+readonly EXIT_ERROR=3
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+# Resolve script location
+SCRIPT_PATH="$0"
+while [ -h "$SCRIPT_PATH" ]; do
+    DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+    SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+    [[ "$SCRIPT_PATH" != /* ]] && SCRIPT_PATH="$DIR/$SCRIPT_PATH"
+done
+SELF_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+PROJECT_ROOT="$(cd "$SELF_DIR/.." && pwd)"
+
+# Command-line options
+CLAUDE_ONLY=false
+KILO_ONLY=false
+OPENCODE_ONLY=false
+AGENTS_ONLY=false
+
+error() {
+    echo -e "${RED}Error:${NC} $1" >&2
+}
+
+success() {
+    echo -e "${GREEN}✓${NC} $1"
+}
+
+check_fzf() {
+    if ! command -v fzf &>/dev/null; then
+        return 1
+    fi
+    return 0
+}
+
+show_help() {
+    cat <<EOF
+Usage: ai-files agents [OPTIONS]
+       ai-files agents <SUBCOMMAND> [OPTIONS]
+
+Interactive agent management using fzf.
+Agents are opt-in — none are linked by default; they live in .ai-files/agents/.
+
+Subcommands:
+  add <REPO> [OPTIONS]    Install agents from a git repository
+  remove <NAME>           Remove an agent from .ai-files/agents/
+
+Options:
+  --claude-only           Show and manage only Claude agents (.claude/agents/)
+  --kilo-only             Show and manage only Kilo agents (.kilo/agents/)
+  --opencode-only         Show and manage only OpenCode agents (.opencode/agents/)
+  --agents-only           Show and manage only Agents (.agents/agents/)
+  -h, --help              Show this help message
+
+The interface shows:
+  Status indicators — column legend: C=Claude K=Kilo O=OpenCode A=Agents (✓ = enabled, space = disabled):
+    [C K O A]
+    [✓✓✓✓] Enabled in all four
+    [✓ ✓ ] Enabled in Claude and OpenCode
+    [   ✓] Enabled only in Agents
+    [    ] Disabled in all
+  When a --<agent>-only flag is active, a single [✓]/[ ] is shown for that agent.
+
+  Controls:
+    [TAB]   Multi-select
+    [ENTER] Confirm selection
+    [ESC]   Quit
+
+  After selection, choose action:
+    [e] Enable selected agents
+    [d] Disable selected agents
+    [t] Toggle selected agents
+    [q] Quit without changes
+
+Examples:
+  ai-files agents
+  ai-files agents --claude-only
+  ai-files agents add vercel-labs/agent-skills --list
+
+Migration note (upgrades from older builds): every agent may still be
+linked (including whole-namespace dir links like ag-kit). Select all and
+press [d] to disable, then run 'ai-files agent disable ag-kit/<name>' once
+to clear the legacy namespace link.
+
+Note: Requires fzf to be installed. Install with:
+  Ubuntu/Debian: sudo apt-get install fzf
+  macOS: brew install fzf
+EOF
+}
+
+discover_agents() {
+    local agents=""
+    local warehouse="$PROJECT_ROOT/.ai-files/agents"
+
+    # Find all agent .md files (top-level and one namespace level deep)
+    if [ -d "$warehouse" ]; then
+        while IFS= read -r -d '' agent_md; do
+            local rel_path="${agent_md#"$warehouse/"}"
+            local qualified_name="${rel_path%.md}"
+            agents="$agents$qualified_name\t$agent_md\n"
+        done < <(find "$warehouse" -mindepth 1 -maxdepth 2 -name '*.md' -not -path '*/.git/*' -print0 2>/dev/null)
+    fi
+
+    echo -e "$agents" | sort -u
+}
+
+get_source_path() {
+    local qualified_name="$1"
+    local warehouse="$PROJECT_ROOT/.ai-files/agents"
+
+    if [ -f "$warehouse/$qualified_name.md" ]; then
+        echo "$warehouse/$qualified_name.md"
+        return
+    fi
+}
+
+check_agent_status() {
+    local qualified_name="$1"
+    local leaf_name="${qualified_name##*/}"
+
+    local source_path
+    source_path=$(get_source_path "$qualified_name")
+
+    local claude_enabled=false
+    local kilo_enabled=false
+    local opencode_enabled=false
+    local agents_enabled=false
+
+    if [ -n "$source_path" ]; then
+        if [ -L "$PROJECT_ROOT/.claude/agents/$leaf_name.md" ]; then
+            local resolved
+            resolved=$(readlink -f "$PROJECT_ROOT/.claude/agents/$leaf_name.md" 2>/dev/null || true)
+            [ "$resolved" = "$source_path" ] && claude_enabled=true
+        fi
+
+        if [ -L "$PROJECT_ROOT/.kilo/agents/$leaf_name.md" ]; then
+            local resolved
+            resolved=$(readlink -f "$PROJECT_ROOT/.kilo/agents/$leaf_name.md" 2>/dev/null || true)
+            [ "$resolved" = "$source_path" ] && kilo_enabled=true
+        fi
+
+        if [ -L "$PROJECT_ROOT/.opencode/agents/$leaf_name.md" ]; then
+            local resolved
+            resolved=$(readlink -f "$PROJECT_ROOT/.opencode/agents/$leaf_name.md" 2>/dev/null || true)
+            [ "$resolved" = "$source_path" ] && opencode_enabled=true
+        fi
+
+        if [ -L "$PROJECT_ROOT/.agents/agents/$leaf_name.md" ]; then
+            local resolved
+            resolved=$(readlink -f "$PROJECT_ROOT/.agents/agents/$leaf_name.md" 2>/dev/null || true)
+            [ "$resolved" = "$source_path" ] && agents_enabled=true
+        fi
+    fi
+
+    echo "$claude_enabled:$kilo_enabled:$opencode_enabled:$agents_enabled"
+}
+
+get_agent_description() {
+    local agent_file="$1"
+
+    if [ ! -f "$agent_file" ]; then
+        echo "No description available"
+        return
+    fi
+
+    local desc=""
+    if command -v yq &>/dev/null; then
+        # yq handles both inline and block (| / folded) descriptions
+        desc=$(awk '/^---$/{n++; next} n==1' "$agent_file" 2>/dev/null | yq '.description' 2>/dev/null | head -1)
+        if [[ "$desc" == "null" || "$desc" == "None" ]]; then
+            desc=""
+        fi
+    else
+        # Fallback: inline "description:" value only
+        desc=$(awk '/^---$/{if(n==1)exit; n=1;next} n==1 && /^description:/{print substr($0,14)}' "$agent_file" 2>/dev/null || echo "")
+        desc="${desc#\"}"
+        desc="${desc%\"}"
+    fi
+
+    if [ -n "$desc" ]; then
+        echo "$desc"
+    else
+        echo "See agent file for details"
+    fi
+}
+
+select_agents() {
+    local agents_data="$1"
+
+    local fzf_input
+    fzf_input=$(while IFS=$'\t' read -r name path; do
+        [ -z "$name" ] && continue
+        local status
+        status=$(check_agent_status "$name")
+        local claude_enabled kilo_enabled opencode_enabled agents_enabled
+        IFS=':' read -r claude_enabled kilo_enabled opencode_enabled agents_enabled <<< "$status"
+
+        local status_str
+        if [[ "$CLAUDE_ONLY" == true ]]; then
+            [[ "$claude_enabled" == true ]] && status_str="✓" || status_str=" "
+        elif [[ "$KILO_ONLY" == true ]]; then
+            [[ "$kilo_enabled" == true ]] && status_str="✓" || status_str=" "
+        elif [[ "$OPENCODE_ONLY" == true ]]; then
+            [[ "$opencode_enabled" == true ]] && status_str="✓" || status_str=" "
+        elif [[ "$AGENTS_ONLY" == true ]]; then
+            [[ "$agents_enabled" == true ]] && status_str="✓" || status_str=" "
+        else
+            local c=" " k=" " o=" " a=" "
+            [[ "$claude_enabled" == true ]] && c="✓"
+            [[ "$kilo_enabled" == true ]] && k="✓"
+            [[ "$opencode_enabled" == true ]] && o="✓"
+            [[ "$agents_enabled" == true ]] && a="✓"
+            status_str="${c}${k}${o}${a}"
+        fi
+
+        local description
+        description=$(get_agent_description "$path")
+        local max_desc=60
+        if [ ${#description} -gt $max_desc ]; then
+            description="${description:0:$max_desc}…"
+        fi
+
+        printf '[%s]\t%s\t%s\t%s\n' "$status_str" "$name" "$description" "$path"
+    done <<< "$agents_data")
+
+    [ -z "$fzf_input" ] && return
+
+    # Legend correlates with any --<agent>-only filter in effect
+    local legend
+    if [[ "$CLAUDE_ONLY" == true ]]; then
+        legend="[C] Claude"
+    elif [[ "$KILO_ONLY" == true ]]; then
+        legend="[K] Kilo"
+    elif [[ "$OPENCODE_ONLY" == true ]]; then
+        legend="[O] OpenCode"
+    elif [[ "$AGENTS_ONLY" == true ]]; then
+        legend="[A] Agents"
+    else
+        legend="[C K O A] = Claude, Kilo, OpenCode, Agents"
+    fi
+
+    local selected
+    selected=$(echo "$fzf_input" | fzf \
+        --multi \
+        --prompt="Select agents: " \
+        --header="Status legend: $legend (✓ on) | [TAB] multi-select | [ENTER] confirm | [ESC] quit" \
+        --height=~50% \
+        --layout=reverse \
+        --delimiter=$'\t' \
+        --with-nth=1,2,3 \
+        --preview='agent_file={4}; sed -e 1d -e /^---$/q "$agent_file" 2>/dev/null | head -40 || echo "No agent file"' \
+        --preview-window=right:40%:wrap \
+        --bind='enter:accept' \
+        --color='fg+:bold,pointer:green' \
+        || true)
+
+    echo "$selected"
+}
+
+prompt_for_action() {
+    local count="$1"
+    local names="$2"
+
+    cat >&2 <<EOF
+
+Selected $count agent(s):
+$(echo "$names" | sed 's/^/  - /')
+
+Choose action:
+  [e] Enable  - create symlinks in .claude/agents/ and/or .kilo/agents/ or .opencode/agents/
+  [d] Disable - remove symlinks from .claude/agents/ and/or .kilo/agents/ or .opencode/agents/
+  [t] Toggle  - enable if disabled, disable if enabled
+  [q] Quit    - abort without making changes
+
+EOF
+
+    local response
+    if [ -e /dev/tty ]; then
+        read -p "Action (enable/disable/toggle/quit) [e/d/t/q]: " response </dev/tty
+    else
+        read -p "Action (enable/disable/toggle/quit) [e/d/t/q]: " response
+    fi
+
+    case "$response" in
+        [Ee]|[Ee]nable)
+            echo "enable"
+            ;;
+        [Dd]|[Dd]isable)
+            echo "disable"
+            ;;
+        [Tt]|[Tt]oggle)
+            echo "toggle"
+            ;;
+        [Qq]|[Qq]uit|"")
+            echo "quit"
+            ;;
+        *)
+            echo "quit"
+            ;;
+    esac
+}
+
+extract_agent_names() {
+    local selection="$1"
+
+    echo "$selection" | while IFS=$'\t' read -r prefix name _ _; do
+        # Remove fzf selection marker (> ) from prefix if present
+        local clean_prefix="${prefix#\> }"
+        [ -n "$name" ] && echo "$name"
+    done
+}
+
+execute_enable() {
+    local agent_name="$1"
+    local enable_script="$SELF_DIR/ai-files-agent-enable"
+    local args=("$agent_name")
+
+    if [[ "$CLAUDE_ONLY" == true ]]; then
+        args+=(--claude-only)
+    elif [[ "$KILO_ONLY" == true ]]; then
+        args+=(--kilo-only)
+    elif [[ "$OPENCODE_ONLY" == true ]]; then
+        args+=(--opencode-only)
+    elif [[ "$AGENTS_ONLY" == true ]]; then
+        args+=(--agents-only)
+    fi
+
+    if "$enable_script" "${args[@]}" 2>&1; then
+        success "Enabled: $agent_name"
+    else
+        error "Failed to enable: $agent_name"
+        return 1
+    fi
+}
+
+execute_disable() {
+    local agent_name="$1"
+    local disable_script="$SELF_DIR/ai-files-agent-disable"
+    local args=("$agent_name")
+
+    if [[ "$CLAUDE_ONLY" == true ]]; then
+        args+=(--claude-only)
+    elif [[ "$KILO_ONLY" == true ]]; then
+        args+=(--kilo-only)
+    elif [[ "$OPENCODE_ONLY" == true ]]; then
+        args+=(--opencode-only)
+    elif [[ "$AGENTS_ONLY" == true ]]; then
+        args+=(--agents-only)
+    fi
+
+    if "$disable_script" "${args[@]}" 2>&1; then
+        success "Disabled: $agent_name"
+    else
+        error "Failed to disable: $agent_name"
+        return 1
+    fi
+}
+
+execute_toggle() {
+    local agent_name="$1"
+    local status
+    status=$(check_agent_status "$agent_name")
+    local claude_enabled kilo_enabled opencode_enabled agents_enabled
+    IFS=':' read -r claude_enabled kilo_enabled opencode_enabled agents_enabled <<< "$status"
+
+    local any_enabled=false
+    if [[ "$claude_enabled" == true ]] || [[ "$kilo_enabled" == true ]] || [[ "$opencode_enabled" == true ]] || [[ "$agents_enabled" == true ]]; then
+        any_enabled=true
+    fi
+
+    if [[ "$any_enabled" == true ]]; then
+        execute_disable "$agent_name"
+    else
+        execute_enable "$agent_name"
+    fi
+}
+
+process_selection() {
+    local selection="$1"
+    local action="$2"
+
+    local count
+    count=$(echo "$selection" | grep -c '^[^[:space:]]' || true)
+
+    if [ "$count" -eq 0 ]; then
+        return
+    fi
+
+    local action_label
+    case "$action" in
+        enable)  action_label="Enabling" ;;
+        disable) action_label="Disabling" ;;
+        toggle)  action_label="Toggling" ;;
+    esac
+    echo "$action_label $count agent(s)..."
+
+    local processed=0
+    local failed=0
+    while IFS= read -r agent_name; do
+        [ -z "$agent_name" ] && continue
+        case "$action" in
+            enable)
+                execute_enable "$agent_name" || ((failed++)) || true
+                ;;
+            disable)
+                execute_disable "$agent_name" || ((failed++)) || true
+                ;;
+            toggle)
+                execute_toggle "$agent_name" || ((failed++)) || true
+                ;;
+        esac
+        ((processed++)) || true
+    done <<< "$(extract_agent_names "$selection")"
+
+    echo ""
+    if [ "$failed" -gt 0 ]; then
+        error "Processed $processed agent(s), $failed failed"
+        return 1
+    else
+        success "Processed $processed agent(s)"
+    fi
+}
+
+dispatch_to_subcommand() {
+    local sub="$1"
+    shift
+    local external="${SELF_DIR}/ai-files-agents-${sub}"
+
+    if [[ -x "$external" ]]; then
+        exec "$external" "$@"
+    fi
+}
+
+parse_arguments() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --claude-only)
+                CLAUDE_ONLY=true
+                ;;
+            --kilo-only)
+                KILO_ONLY=true
+                ;;
+            --opencode-only)
+                OPENCODE_ONLY=true
+                ;;
+            --agents-only)
+                AGENTS_ONLY=true
+                ;;
+            -h|--help)
+                show_help
+                exit "$EXIT_SUCCESS"
+                ;;
+            add|remove)
+                dispatch_to_subcommand "$1" "${@:2}"
+                ;;
+            *)
+                # Try dispatching to ai-files-agents-<arg> subcommand
+                dispatch_to_subcommand "$1" "${@:2}"
+                error "Unexpected argument: $1"
+                show_help
+                exit "$EXIT_ERROR"
+                ;;
+        esac
+        shift
+    done
+
+    local only_count=0
+    if [[ "$CLAUDE_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [[ "$KILO_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [[ "$OPENCODE_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [[ "$AGENTS_ONLY" == true ]]; then only_count=$((only_count + 1)); fi
+    if [ "$only_count" -gt 1 ]; then
+        error "Options --claude-only, --kilo-only, --opencode-only, and --agents-only are mutually exclusive"
+        exit "$EXIT_ERROR"
+    fi
+}
+
+main() {
+    parse_arguments "$@"
+
+    # Check for fzf
+    if ! check_fzf; then
+        error "fzf is required but not installed"
+        echo "" >&2
+        echo "Install fzf:" >&2
+        echo "  Ubuntu/Debian: sudo apt-get install fzf" >&2
+        echo "  macOS: brew install fzf" >&2
+        echo "" >&2
+        echo "Or use ai-files agent enable/disable commands directly." >&2
+        exit "$EXIT_FZF_MISSING"
+    fi
+
+    # Discover agents
+    local agents_data
+    agents_data=$(discover_agents)
+
+    local agent_count
+    agent_count=$(echo -e "$agents_data" | grep -c '^[^[:space:]]' || true)
+
+    if [ "$agent_count" -eq 0 ]; then
+        error "No agents found"
+        exit "$EXIT_SUCCESS"
+    fi
+
+    echo "Found $agent_count agent(s)"
+    echo ""
+
+    # Show selection interface
+    local selection
+    selection=$(select_agents "$agents_data")
+
+    if [ -z "$selection" ]; then
+        echo "No agents selected"
+        exit "$EXIT_SUCCESS"
+    fi
+
+    # Prompt for action
+    local agent_names
+    agent_names=$(extract_agent_names "$selection")
+    local action
+    action=$(prompt_for_action "$(echo "$agent_names" | grep -c '^[^[:space:]]' || true)" "$agent_names")
+
+    if [[ "$action" == "quit" ]]; then
+        echo "Cancelled"
+        exit "$EXIT_SUCCESS"
+    fi
+
+    # Process selection
+    process_selection "$selection" "$action"
+}
+
+main "$@"

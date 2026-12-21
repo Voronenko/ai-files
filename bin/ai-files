@@ -190,6 +190,63 @@ EOF
                 ;;
         esac
         ;;
+    agent)
+        SUB="${1:-help}"
+        shift || true
+        case "$SUB" in
+            enable)
+                agent_enable="${SELF_DIR}/ai-files-agent-enable"
+                if [[ -x "$agent_enable" ]]; then
+                    exec "$agent_enable" "$@"
+                else
+                    echo "Error: ai-files-agent-enable not found." >&2
+                    exit 1
+                fi
+                ;;
+            disable)
+                agent_disable="${SELF_DIR}/ai-files-agent-disable"
+                if [[ -x "$agent_disable" ]]; then
+                    exec "$agent_disable" "$@"
+                else
+                    echo "Error: ai-files-agent-disable not found." >&2
+                    exit 1
+                fi
+                ;;
+            help|-h|--help|"")
+                cat <<EOF
+Usage: ai-files agent <command> [options]
+
+Manage agents (subagent definitions). Agents are opt-in —
+none are linked by default; they live in .ai-files/agents/.
+
+Commands:
+  enable <name>      Enable a specific agent (qualified: ag-kit/debugger)
+  disable <name>     Disable a specific agent
+  add <REPO> [OPTS]  Install agents from a git repository
+  remove <name>      Remove an agent from .ai-files/agents/
+
+Interactive:
+  ai-files agents    fzf selection UI (enable/disable/toggle in bulk)
+
+Examples:
+  ai-files agent enable code-reviewer
+  ai-files agent disable ag-kit/debugger
+  ai-files agent enable debugger --claude-only
+
+See 'ai-files agent <command> --help' for more details.
+EOF
+                ;;
+            *)
+                _ext="${SELF_DIR}/ai-files-agents"
+                if [[ -x "$_ext" ]]; then
+                    exec "$_ext" "$SUB" "$@"
+                fi
+                echo "Error: Unknown agent command: $SUB" >&2
+                echo "Valid commands: enable, disable, add, remove" >&2
+                exit 1
+                ;;
+        esac
+        ;;
     mcp)
         echo "Error: ai-files-mcp not found. Create executable: ${SELF_DIR}/ai-files-mcp" >&2
         exit 1

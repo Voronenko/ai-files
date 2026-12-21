@@ -5,6 +5,8 @@
 # - files: Update .ai-files/ content from dist/
 # - link-claude: Create .claude/ folder with symlinks to .ai-files/
 # - link-kilo: Create .kilo/ folder with symlinks to .ai-files/
+# - link-opencode: Create .opencode/ folder with symlinks to .ai-files/
+# - link-agents: Create .agents/ folder with symlinks to .ai-files/
 # - link-specify: Create .specify/ real dir; link each child of .ai-files/dotspecify (memory local)
 #
 # Usage: ai-files-update <subcommand> [options]
@@ -12,6 +14,8 @@
 #   files       Update .ai-files/ content from dist/
 #   link-claude Create .claude/ folder with symlinks to .ai-files/
 #   link-kilo   Create .kilo/ folder with symlinks to .ai-files/
+#   link-opencode Create .opencode/ folder with symlinks to .ai-files/
+#   link-agents Create .agents/ folder with symlinks to .ai-files/
 #   link-specify Create .specify/ real dir; link children of .ai-files/dotspecify/ (memory copied locally)
 #   help        Show this help message
 #
@@ -1276,6 +1280,14 @@ cmd_files() {
         fi
     fi
 
+    # Check if .agents exists
+    if [[ ! -e "$GIT_ROOT/.agents" && ! -L "$GIT_ROOT/.agents" ]]; then
+        if [[ -d "$GIT_ROOT/.ai-files/dotagents" ]]; then
+            missing_dirs+=(".agents")
+            suggested_commands+=("ai-files update link-agents")
+        fi
+    fi
+
     # Show suggestions if any directories are missing
     if [[ ${#missing_dirs[@]} -gt 0 ]]; then
         echo ""
@@ -1368,6 +1380,17 @@ process_dotclaude_entry() {
         return
     fi
 
+    # Target parent reached through a dir symlink (e.g. .opencode/oh-my-opencode-slim
+    # -> ../.ai-files/dotopencode/oh-my-opencode-slim, synced by `files` from
+    # dist/.opencode): entries under it are already reachable, and ln -fr would
+    # resolve the PHYSICAL dir and rewrite the source file as a self-link.
+    if [[ -L "$(dirname "$target_file")" ]]; then
+        if [[ "$VERBOSE" == "true" ]]; then
+            echo "  ⏭️  Parent is a symlink; already reachable: $target_display/$relative_path"
+        fi
+        return
+    fi
+
     # Create target directory if needed
     local target_dir
     target_dir="$(dirname "$target_file")"
@@ -1456,7 +1479,7 @@ process_dotclaude_entry() {
 
         # For display purposes, calculate relative path from target to source
         local target_dir_abs
-        target_dir_abs="$(cd "$(dirname "$target_file")" 2>/dev/null && pwd)"
+        target_dir_abs="$(cd "$(dirname "$target_file")" 2>/dev/null && pwd || true)"
         local display_target=""
         if [[ -n "$target_dir_abs" ]]; then
             # Calculate relative path for display
@@ -1560,7 +1583,7 @@ process_dotclaude_entry() {
 
         # Calculate relative path for display
         local target_dir_abs
-        target_dir_abs="$(cd "$(dirname "$target_file")" 2>/dev/null && pwd)"
+        target_dir_abs="$(cd "$(dirname "$target_file")" 2>/dev/null && pwd || true)"
         local display_target=""
         if [[ -n "$target_dir_abs" ]]; then
             display_target=$(python3 -c "import os; print(os.path.relpath('$source_abs', '$target_dir_abs'))" 2>/dev/null || echo "$link_target")
@@ -1736,37 +1759,12 @@ cmd_link_claude() {
         process_dotclaude_entry "$dotclaude_source" "$claude_target" "$relative_path"
     done 3< <(find_linkable "$dotclaude_source")
 
-    # Also create symlinks from .ai-files/agents/, .ai-files/skills/ to .claude/
-    # Process agents
-    if [[ -d "$GIT_ROOT/.ai-files/agents" ]]; then
-        while IFS= read -r -d '' entry; do
-            local basename_entry
-            basename_entry="$(basename "$entry")"
-            local target_file="$claude_target/agents/$basename_entry"
-            local target_dir
-            target_dir="$(dirname "$target_file")"
-            mkdir -p "$target_dir"
-            # Check if symlink already exists and points to the same target
-            if [[ -L "$target_file" ]]; then
-                local existing_abs
-                existing_abs="$(readlink -m "$target_file")"
-                local entry_abs
-                entry_abs="$(cd "$(dirname "$entry")" 2>/dev/null && pwd)/$(basename "$entry")"
-                if [[ "$existing_abs" == "$entry_abs" ]]; then
-                    continue
-                fi
-            fi
-            # Create symlink if it doesn't exist or AUTO_YES is set
-            if [[ "$AUTO_YES" == "true" || ! -L "$target_file" ]]; then
-                rm -rf "$target_file" 2>/dev/null
-                ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
-            fi
-        done < <(find "$GIT_ROOT/.ai-files/agents" -mindepth 1 -maxdepth 1 -print0 | sort -z)
-    fi
-
+    # Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
     # Process skills from .ai-files/skills/ (only default skills)
     if [[ -d "$GIT_ROOT/.ai-files/skills" ]]; then
-        mkdir -p "$claude_target/skills"
+        if [[ "$DRY_RUN" == "false" ]]; then
+            mkdir -p "$claude_target/skills"
+        fi
         # Default skills to link (from default_skills.yaml or fallback)
         local -a default_skills=()
         get_default_skills default_skills
@@ -1790,8 +1788,12 @@ cmd_link_claude() {
                 fi
                 # Create symlink if it doesn't exist or AUTO_YES is set
                 if [[ "$AUTO_YES" == "true" || ! -L "$target_file" ]]; then
-                    rm -rf "$target_file" 2>/dev/null
-                    ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
+                    if [[ "$DRY_RUN" == "false" ]]; then
+                        rm -rf "$target_file" 2>/dev/null
+                        ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
+                    else
+                        echo "  🔗 Would link: .claude/skills/$link"
+                    fi
                 fi
             fi
         done
@@ -1943,33 +1945,7 @@ cmd_link_kilo() {
         echo "    Consider: rm -rf $kilo_target/node_modules (runtime artifact, will be reinstalled)"
     fi
 
-    # Also create symlinks from .ai-files/agents/, .ai-files/skills/, .ai-files/rules/ to .kilo/
-    # Process agents
-    if [[ -d "$GIT_ROOT/.ai-files/agents" ]]; then
-        while IFS= read -r -d '' entry; do
-            local basename_entry
-            basename_entry="$(basename "$entry")"
-            local target_file="$kilo_target/agents/$basename_entry"
-            local target_dir
-            target_dir="$(dirname "$target_file")"
-            mkdir -p "$target_dir"
-            # Check if symlink already exists and points to the same target
-            if [[ -L "$target_file" ]]; then
-                local existing_abs
-                existing_abs="$(readlink -m "$target_file")"
-                local entry_abs
-                entry_abs="$(cd "$(dirname "$entry")" 2>/dev/null && pwd)/$(basename "$entry")"
-                if [[ "$existing_abs" == "$entry_abs" ]]; then
-                    continue
-                fi
-            fi
-            # Create symlink if it doesn't exist or AUTO_YES is set
-            if [[ "$AUTO_YES" == "true" || ! -L "$target_file" ]]; then
-                rm -rf "$target_file" 2>/dev/null
-                ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
-            fi
-        done < <(find "$GIT_ROOT/.ai-files/agents" -mindepth 1 -maxdepth 1 -print0 | sort -z)
-    fi
+    # Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
 
     # Process skills (only if not already symlinked from dotkilo)
     if [[ -d "$GIT_ROOT/.ai-files/skills" && ! -L "$kilo_target/skills" ]]; then
@@ -2176,34 +2152,7 @@ cmd_link_opencode() {
         process_dotclaude_entry "$dotopencode_source" "$opencode_target" "$relative_path"
     done 3< <(find_linkable "$dotopencode_source")
 
-    # Also create symlinks from .ai-files/agents/, .ai-files/skills/, .ai-files/rules/ to .opencode/
-    # Process agents
-    if [[ -d "$GIT_ROOT/.ai-files/agents" ]]; then
-        while IFS= read -r -d '' entry; do
-            local basename_entry
-            basename_entry="$(basename "$entry")"
-            local target_file="$opencode_target/agents/$basename_entry"
-            local target_dir
-            target_dir="$(dirname "$target_file")"
-            mkdir -p "$target_dir"
-            # Check if symlink already exists and points to the same target
-            if [[ -L "$target_file" ]]; then
-                local existing_abs
-                existing_abs="$(readlink -m "$target_file")"
-                local entry_abs
-                entry_abs="$(cd "$(dirname "$entry")" 2>/dev/null && pwd)/$(basename "$entry")"
-                if [[ "$existing_abs" == "$entry_abs" ]]; then
-                    continue
-                fi
-            fi
-            # Create symlink if it doesn't exist or AUTO_YES is set
-            if [[ "$AUTO_YES" == "true" || ! -L "$target_file" ]]; then
-                rm -rf "$target_file" 2>/dev/null
-                ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
-            fi
-        done < <(find "$GIT_ROOT/.ai-files/agents" -mindepth 1 -maxdepth 1 -print0 | sort -z)
-    fi
-
+    # Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
     # Process skills (only if not already symlinked from dotopencode)
     if [[ -d "$GIT_ROOT/.ai-files/skills" && ! -L "$opencode_target/skills" ]]; then
         mkdir -p "$opencode_target/skills"
@@ -2314,6 +2263,238 @@ cmd_link_opencode() {
 
         if [[ ${#target_only_files[@]} -gt 0 ]]; then
             print_warning "Found ${#target_only_files[@]} file(s) in .opencode/ that don't exist in dotopencode"
+            for filepath in "${target_only_files[@]}"; do
+                CANDIDATE_REMOVAL_FILES+=("$filepath")
+                if [[ "$VERBOSE" == "true" ]]; then
+                    echo "  • Candidate: $filepath"
+                fi
+            done
+        fi
+    fi
+
+    show_final_summary
+}
+
+# =============================================================================
+# Subcommand: link-agents
+# =============================================================================
+
+show_link_agents_help() {
+    cat << EOF
+Usage: $(basename "$0") link-agents [OPTIONS]
+
+Create .agents/ folder in repository root with symlinks to .ai-files/
+
+This command analyzes .ai-files/dotagents/ structure (including native agents
+in .ai-files/dotagents/agents/) and creates an identical structure under
+.agents/ where symlinks point to the resolved targets in .ai-files/.
+Opt-in warehouse agents in .ai-files/agents/ are not linked by default.
+
+Options:
+    -d, --dry-run       Show what would be done without making changes
+    -v, --verbose       Enable verbose output
+    -y, --yes           Auto-confirm all prompts
+    -h, --help          Show this help message
+
+Examples:
+    $(basename "$0") link-agents              # Interactive mode
+    $(basename "$0") link-agents --dry-run    # Preview changes
+    $(basename "$0") link-agents -y           # Auto-confirm all
+
+EOF
+}
+
+cmd_link_agents() {
+    # Parse link-agents-specific options (and process global options if not already)
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -h|--help)
+                show_link_agents_help
+                exit 0
+                ;;
+            -v|--verbose)
+                VERBOSE=true
+                shift
+                ;;
+            -d|--dry-run)
+                DRY_RUN=true
+                shift
+                ;;
+            -y|--yes)
+                AUTO_YES=true
+                shift
+                ;;
+            *)
+                print_error "Unknown option: $1"
+                show_link_agents_help
+                exit 1
+                ;;
+        esac
+    done
+
+    # Get git repository root
+    GIT_ROOT=$(detect_git_root)
+    if [[ $? -ne 0 ]]; then
+        print_error "Not in a git repository!"
+        exit 1
+    fi
+
+    local dotagents_source="$GIT_ROOT/.ai-files/dotagents"
+    local agents_target="$GIT_ROOT/.agents"
+
+    # Check if .ai-files/dotagents exists
+    if [[ ! -d "$dotagents_source" ]]; then
+        print_error ".ai-files/dotagents not found!"
+        print_info "Run 'ai-files update files' first to sync .ai-files/ from dist/"
+        exit 1
+    fi
+
+    # Check if .agents exists but is a file
+    if [[ -e "$agents_target" && ! -d "$agents_target" && ! -L "$agents_target" ]]; then
+        print_error ".agents exists but is not a directory or symlink!"
+        exit 1
+    fi
+
+    print_info "Git repository root: $GIT_ROOT"
+    print_info "Source: $dotagents_source"
+    print_info "Target: $agents_target"
+
+    # Main process
+    echo ""
+    echo "🔄 Creating .agents/ symlinks..."
+    echo ""
+
+    # Create .agents directory if it doesn't exist
+    if [[ ! -e "$agents_target" ]]; then
+        if [[ "$DRY_RUN" == "false" ]]; then
+            mkdir -p "$agents_target"
+            CREATED_DIRS+=(".agents")
+            echo "  📁 Created directory: .agents"
+        else
+            echo "  📁 Would create directory: .agents"
+        fi
+    fi
+
+    # Traverse dotagents and create symlinks (links dotagents/agents/* into .agents/agents/*)
+    # Opt-in warehouse agents in .ai-files/agents/ remain unlinked.
+    while IFS= read -r -u 3 -d '' entry; do
+        local relative_path="${entry#$dotagents_source/}"
+        process_dotclaude_entry "$dotagents_source" "$agents_target" "$relative_path"
+    done 3< <(find_linkable "$dotagents_source")
+
+    # Process default skills (only if not already symlinked from dotagents)
+    if [[ -d "$GIT_ROOT/.ai-files/skills" && ! -L "$agents_target/skills" ]]; then
+        if [[ "$DRY_RUN" == "false" ]]; then
+            mkdir -p "$agents_target/skills"
+        fi
+        local -a default_skills=()
+        get_default_skills default_skills
+        for skill in "${default_skills[@]}"; do
+            local resolved link src
+            resolved="$(resolve_skill_entry "$skill")"
+            [[ -n "$resolved" ]] || continue
+            link="${resolved%%|*}"; src="${resolved#*|}"
+            local entry="$GIT_ROOT/.ai-files/skills/$src"
+            [[ -e "$entry" ]] || continue
+            local target_file="$agents_target/skills/$link"
+            if [[ -L "$target_file" ]]; then
+                local existing_abs
+                existing_abs="$(readlink -m "$target_file")"
+                local entry_abs
+                entry_abs="$(cd "$(dirname "$entry")" 2>/dev/null && pwd)/$(basename "$entry")"
+                if [[ "$existing_abs" == "$entry_abs" ]]; then
+                    continue
+                fi
+            fi
+            if [[ "$AUTO_YES" == "true" || ! -L "$target_file" ]]; then
+                if [[ "$DRY_RUN" == "false" ]]; then
+                    rm -rf "$target_file" 2>/dev/null
+                    ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
+                else
+                    echo "  🔗 Would link: .agents/skills/$link"
+                fi
+            fi
+        done
+    fi
+
+    # Process rules
+    if [[ -d "$GIT_ROOT/.ai-files/rules" ]]; then
+        while IFS= read -r -d '' entry; do
+            local basename_entry
+            basename_entry="$(basename "$entry")"
+            local target_file="$agents_target/rules/$basename_entry"
+            local target_dir
+            target_dir="$(dirname "$target_file")"
+            if [[ "$DRY_RUN" == "false" ]]; then
+                mkdir -p "$target_dir"
+            fi
+            if [[ -L "$target_file" ]]; then
+                local existing_abs
+                existing_abs="$(readlink -m "$target_file")"
+                local entry_abs
+                entry_abs="$(cd "$(dirname "$entry")" 2>/dev/null && pwd)/$(basename "$entry")"
+                if [[ "$existing_abs" == "$entry_abs" ]]; then
+                    continue
+                fi
+            fi
+            if [[ "$AUTO_YES" == "true" || ! -L "$target_file" ]]; then
+                if [[ "$DRY_RUN" == "false" ]]; then
+                    rm -rf "$target_file" 2>/dev/null
+                    ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
+                else
+                    echo "  🔗 Would link: .agents/rules/$basename_entry"
+                fi
+            fi
+        done < <(find "$GIT_ROOT/.ai-files/rules" -mindepth 1 -maxdepth 1 -print0 | sort -z)
+    fi
+
+    # Process commands
+    if [[ -d "$GIT_ROOT/.ai-files/commands" ]]; then
+        if [[ "$DRY_RUN" == "false" ]]; then
+            mkdir -p "$agents_target/commands"
+        fi
+        while IFS= read -r -d '' entry; do
+            [[ -d "$entry" && ! -L "$entry" ]] && continue
+            local basename_entry
+            basename_entry="$(basename "$entry")"
+            local target_file="$agents_target/commands/$basename_entry"
+            if [[ -L "$target_file" ]]; then
+                local existing_abs
+                existing_abs="$(readlink -m "$target_file")"
+                local entry_abs
+                entry_abs="$(cd "$(dirname "$entry")" 2>/dev/null && pwd)/$(basename "$entry")"
+                if [[ "$existing_abs" == "$entry_abs" ]]; then
+                    continue
+                fi
+            fi
+            if [[ "$AUTO_YES" == "true" || ! -L "$target_file" ]]; then
+                if [[ "$DRY_RUN" == "false" ]]; then
+                    rm -rf "$target_file" 2>/dev/null
+                    ln -sfr "$entry" "$target_file" 2>/dev/null || ln -sf "$entry" "$target_file"
+                else
+                    echo "  🔗 Would link: .agents/commands/$basename_entry"
+                fi
+            fi
+        done < <(find "$GIT_ROOT/.ai-files/commands" -mindepth 1 -print0 | sort -z)
+    fi
+
+    # Handle target-only files (files in .agents not in dotagents)
+    if [[ -d "$agents_target" ]]; then
+        local -a target_only_files=()
+        while IFS= read -r -d '' entry; do
+            local relative_path="${entry#$agents_target/}"
+            # Skip agents/, skills/, rules/, commands/ directories as they are managed separately
+            if [[ "$relative_path" == agents ]] || [[ "$relative_path" == agents/* ]] || [[ "$relative_path" == skills ]] || [[ "$relative_path" == skills/* ]] || [[ "$relative_path" == rules ]] || [[ "$relative_path" == rules/* ]] || [[ "$relative_path" == commands ]] || [[ "$relative_path" == commands/* ]]; then
+                continue
+            fi
+            local source_file="$dotagents_source/$relative_path"
+            if [[ ! -e "$source_file" && ! -L "$source_file" ]]; then
+                target_only_files+=(".agents/$relative_path")
+            fi
+        done < <(find "$agents_target" -mindepth 1 -print0 | sort -z)
+
+        if [[ ${#target_only_files[@]} -gt 0 ]]; then
+            print_warning "Found ${#target_only_files[@]} file(s) in .agents/ that don't exist in dotagents"
             for filepath in "${target_only_files[@]}"; do
                 CANDIDATE_REMOVAL_FILES+=("$filepath")
                 if [[ "$VERBOSE" == "true" ]]; then
@@ -2617,6 +2798,7 @@ Subcommands:
   link-claude   Create .claude/ folder with symlinks to .ai-files/
   link-kilo     Create .kilo/ folder with symlinks to .ai-files/
   link-opencode Create .opencode/ folder with symlinks to .ai-files/
+  link-agents   Create .agents/ folder with symlinks to .ai-files/
   link-specify  Create .specify/ dir; link each child of .ai-files/dotspecify/ (memory local)
   help          Show this help message
 
@@ -2638,6 +2820,8 @@ Examples:
   $(basename "$0") link-kilo -y          # Auto-confirm all
   $(basename "$0") link-opencode          # Create .opencode/ interactively
   $(basename "$0") link-opencode -y       # Auto-confirm all
+  $(basename "$0") link-agents            # Create .agents/ interactively
+  $(basename "$0") link-agents -y         # Auto-confirm all
   $(basename "$0") link-specify          # Create .specify/ child symlinks interactively
   $(basename "$0") link-specify -y       # Auto-confirm all
 
@@ -2663,7 +2847,7 @@ while [[ $# -gt 0 ]]; do
             AUTO_YES=true
             shift
             ;;
-        files|link-claude|link-kilo|link-opencode|link-specify|help)
+        files|link-claude|link-kilo|link-opencode|link-agents|link-specify|help)
             SUBCOMMAND="$1"
             shift
             # Rest are subcommand args
@@ -2702,6 +2886,9 @@ case "$SUBCOMMAND" in
         ;;
     link-opencode)
         cmd_link_opencode "${SUBCOMMAND_ARGS[@]}"
+        ;;
+    link-agents)
+        cmd_link_agents "${SUBCOMMAND_ARGS[@]}"
         ;;
     link-specify)
         cmd_link_specify "${SUBCOMMAND_ARGS[@]}"

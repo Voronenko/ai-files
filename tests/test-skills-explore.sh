@@ -41,7 +41,7 @@ agent_md() { # <rel-file>
 }
 commit() {
     git -C "$FIX" add -A
-    git -C "$FIX" -c user.email=t@example.com -c user.name=T commit -qm snapshot
+    git -C "$FIX" -c user.email=t@example.com -c user.name=T commit --no-gpg-sign -qm snapshot
 }
 run_explore() { # explore args... ; sets+exports OUT/RC for child asserts
     OUT=$(cd "$BASE" && "$EXPLORE" "$@" </dev/null 2>"$BASE/explore.err")

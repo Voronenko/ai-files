@@ -63,6 +63,13 @@
         "graphify-out/graph.json"
       ],
       "enabled": true
+    },
+    "ssh-manager": {
+      "type": "local",
+      "command": [
+        "mcp-ssh-manager"
+      ],
+      "enabled": true
     }
   }
 }

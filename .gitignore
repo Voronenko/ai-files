@@ -30,9 +30,11 @@ graphify-out/
 .kilo
 .kilocode/
 .opencode
+**/__pycache__/
 .roomodes
 scratch/
 skills/agent-browser/skill-data/
 .specify
+test.txt
 vendor/
 .zcode/

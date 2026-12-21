@@ -30,8 +30,9 @@ def find_files(vendor_dir: str, dist_dir: str) -> list[str]:
     for d in [vendor_dir, dist_dir]:
         if d and os.path.isdir(d):
             patterns.extend(glob.glob(os.path.join(d, "*.md")))
-    # Also catch .opencode/agents/ag-kit when it is not symlink
-    for extra in [".opencode/agents/ag-kit", "dist/.opencode/agents/ag-kit", "dist/.ai-files/agents/ag-kit"]:
+    # Also catch .opencode/agents/ag-kit when it is not symlink, and
+    # top-level dist warehouse entries (own agents/*.md)
+    for extra in [".opencode/agents/ag-kit", "dist/.opencode/agents/ag-kit", "dist/.ai-files/agents/ag-kit", "dist/.ai-files/agents"]:
         if os.path.isdir(extra):
             patterns.extend(glob.glob(os.path.join(extra, "*.md")))
     # dedupe by realpath

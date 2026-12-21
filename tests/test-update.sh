@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test suite for `ai-files-update` (files / link-claude / link-kilo /
-# link-opencode / link-specify) — unattended flows via a fixture dist.
+# link-opencode / link-agents / link-specify) — unattended flows via a fixture dist.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,6 +29,7 @@ mkdir -p "$DIST/.ai-files/skills/alpha-skill" \
          "$DIST/.ai-files/agents" "$DIST/.ai-files/rules" "$DIST/.ai-files/commands" \
          "$DIST/.ai-files/dotclaude/commands" \
          "$DIST/.ai-files/dotkilo" "$DIST/.ai-files/dotopencode" \
+         "$DIST/.ai-files/dotagents/agents" \
          "$DIST/.ai-files/dotspecify/templates" "$DIST/.ai-files/dotspecify/memory" \
          "$DIST/.opencode" "$DIST/.kilo"
 printf 'VERSION=vtest\n'                     > "$DIST/.ai-files/VERSION"
@@ -43,6 +44,14 @@ printf 'perms\n'   > "$DIST/.ai-files/dotclaude/settings.local.json"
 ln -s ../VERSION "$DIST/.ai-files/dotclaude/version-link"
 printf 'k\n' > "$DIST/.ai-files/dotkilo/kfile"
 printf 'o\n' > "$DIST/.ai-files/dotopencode/ofile"
+printf -- '---\nname: explorer\ndescription: native agent\n---\nBody.\n' > "$DIST/.ai-files/dotagents/agents/explorer.md"
+# OMO (oh-my-opencode-slim): nested project-level prompt override shipped to client
+# repos, mirroring config/opencode/oh-my-opencode/project/ rendered by prepare-dist.
+mkdir -p "$DIST/.ai-files/dotopencode/oh-my-opencode-slim"
+printf '# Orchestrator: Delegation Only\n' > "$DIST/.ai-files/dotopencode/oh-my-opencode-slim/orchestrator_append.md"
+# dist/.opencode carries the same dir symlink as the real dist layout (create-symlinks),
+# so `files` syncs it and link-opencode must skip entries already reachable through it.
+ln -sfn ../.ai-files/dotopencode/oh-my-opencode-slim "$DIST/.opencode/oh-my-opencode-slim"
 printf 'opencode-dist\n' > "$DIST/.opencode/README.md"
 printf 'kilo-dist\n'     > "$DIST/.kilo/README.md"
 printf 'tpl\n'          > "$DIST/.ai-files/dotspecify/templates/tpl.md"
@@ -154,8 +163,8 @@ expect "l1 default skill linked" \
     test "$(rl "$P/.claude/skills/alpha-skill")" = "$P/.ai-files/skills/alpha-skill"
 expect "l1 vendored skills stay unlisted (not linked)" \
     bash -c "test ! -e '$P/.claude/skills/tool-vendor' && test ! -e '$P/.claude/skills/tool'"
-expect "l1 agent linked" \
-    test "$(rl "$P/.claude/agents/helper.md")" = "$P/.ai-files/agents/helper.md"
+expect "l1 agents NOT linked (opt-in since agents-management)" \
+    test ! -e "$P/.claude/agents/helper.md"
 expect "l1 settings.local.json copied, not symlinked" \
     bash -c "test -f '$P/.claude/settings.local.json' && test ! -L '$P/.claude/settings.local.json' && test \"\$(cat '$P/.claude/settings.local.json')\" = perms"
 
@@ -255,6 +264,32 @@ expect "o1 rules linked" \
 expect "o1 default skill linked" \
     test "$(rl "$P/.opencode/skills/alpha-skill")" = "$P/.ai-files/skills/alpha-skill"
 
+echo "=== O3: OMO nested prompt overrides (oh-my-opencode-slim) ==="
+new_proj o3 with-yaml
+populate
+run_upd link-opencode -y
+expect "o3 exits 0" test "$RC" -eq 0
+expect "o3 nested override readable through synced symlink" \
+    grep -q "Delegation Only" "$P/.opencode/oh-my-opencode-slim/orchestrator_append.md"
+expect "o3 synced source stays a regular file (no rewrite through symlink)" \
+    test -f "$P/.ai-files/dotopencode/oh-my-opencode-slim/orchestrator_append.md" && test ! -L "$P/.ai-files/dotopencode/oh-my-opencode-slim/orchestrator_append.md"
+expect "o3 no broken symlinks under .opencode" \
+    bash -c "! find -L '$P/.opencode' -type l 2>/dev/null | grep -q ."
+run_upd link-opencode -y
+expect "o3 re-run is idempotent, source still intact" \
+    test -f "$P/.ai-files/dotopencode/oh-my-opencode-slim/orchestrator_append.md" && grep -q "Delegation Only" "$P/.opencode/oh-my-opencode-slim/orchestrator_append.md"
+expect "o3 machine-global OMO warehouse never provisioned" \
+    bash -c "! test -e '$P/.ai-files/dotopencode/oh-my-opencode' && ! test -e '$P/.opencode/oh-my-opencode'"
+# Local first: OMO configs are provisioned from the client repo's OWN .ai-files/
+# copy (made by `ai-files update files`), never linked back into the main
+# ai-files repo — the dir symlink must be relative and resolve under $P.
+expect "o3 dir symlink is relative into client-local .ai-files" \
+    test "$(readlink "$P/.opencode/oh-my-opencode-slim")" = "../.ai-files/dotopencode/oh-my-opencode-slim"
+expect "o3 provisioned file resolves inside the client repo" \
+    bash -c "case \"\$(readlink -f '$P/.opencode/oh-my-opencode-slim/orchestrator_append.md')\" in '$P'/*) true ;; *) false ;; esac"
+expect "o3 no provisioning link points into the main ai-files repo" \
+    bash -c "! find '$P/.opencode' -type l -exec readlink {} \; 2>/dev/null | grep -q '$REPO_ROOT'"
+
 echo "=== O2: runtime artifacts skipped in candidate scan ==="
 mkdir -p "$P/.opencode/node_modules"
 printf '{}' > "$P/.opencode/package.json"
@@ -262,6 +297,34 @@ printf 'j' > "$P/.opencode/node_modules/x.js"
 run_upd link-opencode -y
 expect "o2 runtime files kept and unflagged" \
     bash -c "test -f '$P/.opencode/package.json' && ! printf '%s' \"\$OUT\" | grep -q 'rm \".opencode/package.json\"'"
+
+echo "=== A: link-agents ==="
+new_proj a1 with-yaml
+populate
+run_upd link-agents -y
+expect "a1 exits 0" test "$RC" -eq 0
+expect "a1 dotagents agent linked relatively" \
+    bash -c "test \"\$(readlink -f '$P/.agents/agents/explorer.md')\" = '$P/.ai-files/dotagents/agents/explorer.md' && case \"\$(readlink '$P/.agents/agents/explorer.md')\" in /*) false;; *) true;; esac"
+expect "a1 opt-in warehouse agent NOT linked" \
+    test ! -e "$P/.agents/agents/helper.md"
+expect "a1 default skill linked" \
+    test "$(rl "$P/.agents/skills/alpha-skill")" = "$P/.ai-files/skills/alpha-skill"
+expect "a1 rules linked" \
+    test "$(rl "$P/.agents/rules/r1.md")" = "$P/.ai-files/rules/r1.md"
+expect "a1 commands linked" \
+    test "$(rl "$P/.agents/commands/cmd1.md")" = "$P/.ai-files/commands/cmd1.md"
+ln -s ../.ai-files/agents/helper.md "$P/.agents/agents/helper.md"
+printf 'stray\n' > "$P/.agents/stray.md"
+run_upd link-agents -y
+expect "a1 rerun keeps opt-in agent unflagged" \
+    bash -c "test -L '$P/.agents/agents/helper.md' && ! printf '%s' \"\$OUT\" | grep -q 'rm \".agents/agents/helper.md\"'"
+expect "a1 stray file flagged" \
+    bash -c "printf '%s' \"\$OUT\" | grep -q 'rm \".agents/stray.md\"'"
+new_proj a2 with-yaml
+populate
+run_upd link-agents -d -y
+expect "a2 dry-run exits 0 and does not create .agents" \
+    bash -c "test '$RC' -eq 0 && test ! -e '$P/.agents'"
 
 echo "=== S: link-specify ==="
 new_proj s1

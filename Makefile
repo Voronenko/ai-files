@@ -18,6 +18,7 @@ clean:
 	mkdir -p ./dist/.ai-files/dotopencode/commands
 	# agents support
 	mkdir -p ./dist/.ai-files/dotagents/commands
+	mkdir -p ./dist/.ai-files/dotagents/agents
 	# Create empty skills directories (will be populated with individual symlinks later)
 	# dotclaude/skills is populated by publish-spec-kit-claude
 	mkdir -p dist/.ai-files/dotkilo/skills
@@ -81,13 +82,25 @@ prepare-dist: publish-spec-kit publish-commands publish-memory-bank publish-prom
 	@if [ -d "config/claude" ]; then \
 		mkdir -p ./dist/.ai-files/dotclaude && cp -r config/claude/* ./dist/.ai-files/dotclaude/; \
 	fi
-	# opencode specific configs
+	# opencode specific configs. config/opencode/oh-my-opencode/ is machine-global
+	# (deployed by `make config-opencode`) and is NOT rendered into repos; only its
+	# project/ subtree is, so per-repo .opencode/oh-my-opencode-slim/ prompt
+	# overrides reach client repos (OMO reads them nearest-first).
 	@if [ -d "config/opencode" ]; then \
 		cp -r config/opencode/* ./dist/.ai-files/dotopencode/; \
+		rm -rf ./dist/.ai-files/dotopencode/oh-my-opencode; \
+		if [ -d "config/opencode/oh-my-opencode/project" ]; then \
+			cp -r config/opencode/oh-my-opencode/project/. ./dist/.ai-files/dotopencode/; \
+		fi; \
 	fi
-	# agents specific configs
+	# agents specific configs (Antigravity / .agents/)
+	# Default native agent set from config/default/agents/, then
+	# overlay config/agents/* when present so Antigravity-specific overrides win.
+	@if [ -d "config/default/agents" ]; then \
+		mkdir -p ./dist/.ai-files/dotagents/agents && cp -r config/default/agents/. ./dist/.ai-files/dotagents/agents/; \
+	fi
 	@if [ -d "config/agents" ]; then \
-		cp -r config/agents/* ./dist/.ai-files/dotagents/; \
+		mkdir -p ./dist/.ai-files/dotagents && cp -r config/agents/* ./dist/.ai-files/dotagents/; \
 	fi
 	@if [ -d "rules" ]; then \
 		cp -r rules ./dist/.ai-files/; \
@@ -104,6 +117,11 @@ prepare-dist: publish-spec-kit publish-commands publish-memory-bank publish-prom
 	if [ -d vendor/agents ]; then \
 		mkdir -p ./dist/.ai-files/agents && \
 		cp -r vendor/agents/* ./dist/.ai-files/agents/; \
+	fi
+	# own agents (normalized together with vendor agents below)
+	if [ -d agents ]; then \
+		mkdir -p ./dist/.ai-files/agents && \
+		cp agents/*.md ./dist/.ai-files/agents/; \
 	fi
 	# ag-kit ships Claude-style tools/model/skills strings invalid for Opencode — normalize after copy
 	@$(MAKE) --no-print-directory normalize-ag-kit-agents 2>/dev/null || python3 scripts/normalize-ag-kit-agents.py 2>/dev/null || true
@@ -269,24 +287,7 @@ create-symlinks:
 			done \
 		' sh {} +; \
 	fi
-	# Create file-level symlinks for .kilo/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type f -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.kilo/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
-	# Create dir-level symlinks for .kilo/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type d -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.kilo/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
+	# Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
 	@if [ -d "dist/.ai-files/rules" ]; then \
 		find dist/.ai-files/rules -mindepth 1 -maxdepth 1 -exec sh -c '\
 			for f do \
@@ -332,24 +333,7 @@ create-symlinks:
 			done \
 		' sh {} +; \
 	fi
-	# Create file-level symlinks for .claude/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type f -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.claude/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
-	# Create dir-level symlinks for .claude/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type d -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.claude/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
+	# Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
 	# Same for .opencode/
 	@if [ -d "dist/.ai-files/commands" ]; then \
 		find dist/.ai-files/commands -type f -name '*.md' -exec sh -c '\
@@ -359,24 +343,7 @@ create-symlinks:
 			done \
 		' sh {} +; \
 	fi
-	# Create file-level symlinks for .opencode/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type f -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.opencode/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
-	# Create dir-level symlinks for .opencode/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type d -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.opencode/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
+	# Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
 	@if [ -d "dist/.ai-files/rules" ]; then \
 		find dist/.ai-files/rules -mindepth 1 -maxdepth 1 -exec sh -c '\
 			for f do \
@@ -386,11 +353,14 @@ create-symlinks:
 		' sh {} +; \
 	fi
 	# Link everything from dist/.ai-files/dotopencode/ to dist/.opencode/
-	@if [ -d "dist/.ai-files/dotopencode" ]; then \
+	# SKIP when dist/.opencode is itself a symlink to dotopencode (the normal
+	# state): linking through the symlink would create self-referential links
+	# INSIDE dotopencode, which then propagate to client repos via `files`.
+	@if [ -d "dist/.ai-files/dotopencode" ] && [ ! -L "dist/.opencode" ]; then \
 		find dist/.ai-files/dotopencode -mindepth 1 -maxdepth 1 ! -name "skills" ! -name "commands" ! -name "rules" ! -name "agents" -exec sh -c '\
 			for f do \
 				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.opencode/$$base"; \
+				ln -sfrn "$$f" "dist/.opencode/$$base"; \
 			done \
 		' sh {} +; \
 	fi
@@ -403,29 +373,22 @@ create-symlinks:
 			done \
 		' sh {} +; \
 	fi
-	# Create file-level symlinks for .agents/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type f -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.agents/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
-	# Create dir-level symlinks for .agents/agents/
-	@if [ -d "dist/.ai-files/agents" ]; then \
-		find dist/.ai-files/agents -mindepth 1 -maxdepth 1 -type d -exec sh -c '\
-			for f do \
-				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.agents/agents/$$base"; \
-			done \
-		' sh {} +; \
-	fi
+	# Agents are opt-in — NOT linked by default; activate with: ai-files agent enable <name>
 	@if [ -d "dist/.ai-files/rules" ]; then \
 		find dist/.ai-files/rules -mindepth 1 -maxdepth 1 -exec sh -c '\
 			for f do \
 				base=$$(basename "$$f"); \
 				ln -sfr "$$f" "dist/.agents/rules/$$base"; \
+			done \
+		' sh {} +; \
+	fi
+	# Link native agents from dist/.ai-files/dotagents/agents/ to dist/.agents/agents/
+	# (distinct from opt-in warehouse dist/.ai-files/agents/, which stays unlinked)
+	@if [ -d "dist/.ai-files/dotagents/agents" ]; then \
+		find dist/.ai-files/dotagents/agents -mindepth 1 -maxdepth 1 -exec sh -c '\
+			for f do \
+				base=$$(basename "$$f"); \
+				ln -sfr "$$f" "dist/.agents/agents/$$base"; \
 			done \
 		' sh {} +; \
 	fi
@@ -808,23 +771,47 @@ install-cli-taskmaster:
 
 # ── Antigravity 2.0 (portable tar.gz) ────────────────────────────────────────
 # Upstream: https://storage.googleapis.com/antigravity-public/antigravity-hub/<ver>/linux-x64/Antigravity.tar.gz
+# Latest <ver> is detected at install time from the official download page
+# (ANTIGRAVITY2_DOWNLOAD_PAGE); pin with ANTIGRAVITY2_VERSION=<ver>, or bypass
+# detection with ANTIGRAVITY2_URL=<full url>. A cached ~/Downloads/Antigravity.tar.gz
+# is reused only when its size matches the resolved URL's Content-Length (stale → re-download).
 # Bundle: Antigravity-x64/antigravity (ELF 197M), chrome-sandbox, locales/, resources/app.asar (icon at /icon.png 512×512)
 # Installs to ~/apps/Antigravity2 (strip-components), exposes ~/.local/bin/antigravity2 + Desktop + applications launchers.
-ANTIGRAVITY2_VERSION ?= 2.10.0-4996573600546816
-ANTIGRAVITY2_URL ?= https://storage.googleapis.com/antigravity-public/antigravity-hub/$(ANTIGRAVITY2_VERSION)/linux-x64/Antigravity.tar.gz
+ANTIGRAVITY2_VERSION ?=
+ANTIGRAVITY2_URL ?=
+ANTIGRAVITY2_DOWNLOAD_PAGE ?= https://antigravity.google/download/
 ANTIGRAVITY2_DEST ?= $(HOME)/apps/Antigravity2
 ANTIGRAVITY2_TMP ?= /tmp/antigravity2.tar.gz
 
 install-antigravity2:
 	@set -euo pipefail; \
-	URL="$(ANTIGRAVITY2_URL)"; DEST="$(ANTIGRAVITY2_DEST)"; TMP="$(ANTIGRAVITY2_TMP)"; \
+	DEST="$(ANTIGRAVITY2_DEST)"; TMP="$(ANTIGRAVITY2_TMP)"; ver=""; \
+	if [ -n "$(ANTIGRAVITY2_URL)" ]; then \
+		URL="$(ANTIGRAVITY2_URL)"; \
+	else \
+		if [ -n "$(ANTIGRAVITY2_VERSION)" ]; then \
+			ver="$(ANTIGRAVITY2_VERSION)"; \
+		else \
+			match="$$(curl -fsSL "$(ANTIGRAVITY2_DOWNLOAD_PAGE)" | grep -oE 'antigravity-hub/[^/" ]+/linux-x64/Antigravity\.tar\.gz' | sed -n '1p' || true)"; \
+			ver="$${match#antigravity-hub/}"; ver="$${ver%%/*}"; \
+			[ -n "$$ver" ] || { echo "ERROR: could not detect latest Antigravity version from $(ANTIGRAVITY2_DOWNLOAD_PAGE) — pin with ANTIGRAVITY2_VERSION=<ver>" >&2; exit 1; }; \
+			echo "   Detected latest Antigravity 2.0: $$ver"; \
+		fi; \
+		URL="https://storage.googleapis.com/antigravity-public/antigravity-hub/$$ver/linux-x64/Antigravity.tar.gz"; \
+	fi; \
 	LEGACY_DEST="$$HOME/Apps/Antigravity2"; DESKTOP_DIR="$$(xdg-user-dir DESKTOP 2>/dev/null || echo "$$HOME/Desktop")"; \
 	if [ -d "$$LEGACY_DEST" ] && [ ! -d "$$DEST" ] && [ "$$LEGACY_DEST" != "$$DEST" ]; then echo "↪ Migrating legacy $$LEGACY_DEST → $$DEST"; mkdir -p "$$(dirname "$$DEST")"; mv "$$LEGACY_DEST" "$$DEST" 2>/dev/null || cp -a "$$LEGACY_DEST" "$$DEST"; fi; \
-	echo "⬇️  Antigravity 2.0 ($$(basename $$URL)) → $$DEST"; \
+	echo "⬇️  Antigravity 2.0 $${ver:-$$(basename "$$URL")} → $$DEST"; \
 	mkdir -p "$$DEST" "$$HOME/.local/bin" "$$HOME/.local/share/applications" "$$HOME/.local/share/icons" "$$DESKTOP_DIR"; \
-	if [ -f "$$HOME/Downloads/Antigravity.tar.gz" ] && [ "$$URL" = "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.10.0-4996573600546816/linux-x64/Antigravity.tar.gz" ]; then \
-		echo "   Using cached ~/Downloads/Antigravity.tar.gz (override with ANTIGRAVITY2_URL=… or rm the file)"; \
-		cp "$$HOME/Downloads/Antigravity.tar.gz" "$$TMP"; \
+	CACHE="$$HOME/Downloads/Antigravity.tar.gz"; use_cache=""; \
+	if [ -f "$$CACHE" ]; then \
+		remote_size="$$(curl -fsSI "$$URL" | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ll]ength:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | tail -n1 || true)"; \
+		cache_size="$$(stat -c %s "$$CACHE" 2>/dev/null || echo 0)"; \
+		if [ -n "$$remote_size" ] && [ "$$remote_size" = "$$cache_size" ]; then use_cache=1; fi; \
+	fi; \
+	if [ -n "$$use_cache" ]; then \
+		echo "   Using cached $$CACHE (size matches latest — still current; rm to force re-download)"; \
+		cp "$$CACHE" "$$TMP"; \
 	else \
 		echo "   Downloading $$URL"; \
 		curl -fsSL "$$URL" -o "$$TMP"; \
@@ -895,26 +882,51 @@ uninstall-antigravity2:
 	if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$$HOME/.local/share/applications" 2>/dev/null || true; fi; \
 	echo "✅ Uninstalled"
 
-# ── Antigravity IDE 2.5.5 (portable tar.gz) ──────────────────────────────────
+# ── Antigravity IDE (portable tar.gz) ────────────────────────────────────────
 # Upstream: https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/<ver>/linux-x64/Antigravity%20IDE.tar.gz
+# Latest <ver> is detected at install time from the official download page
+# (ANTIGRAVITY_IDE_DOWNLOAD_PAGE); pin with ANTIGRAVITY_IDE_VERSION=<ver>, or
+# bypass detection with ANTIGRAVITY_IDE_URL=<full url>. A cached ~/Downloads/
+# Antigravity IDE.tar.gz is reused only when its size matches the resolved
+# URL's Content-Length (stale → re-download).
 # Bundle: "Antigravity IDE"/antigravity-ide (ELF 191M), bin/antigravity-ide (wrapper), chrome-sandbox, locales/, resources/app/ (VS Code fork)
 #         icon at resources/app/resources/linux/code.png (1024×1024). 18629 files, ~230 MB.
 # Installs to ~/apps/AntigravityIDE (strip-components), exposes ~/.local/bin/antigravity-ide (+ agy-ide alias) + Desktop + applications launchers.
-ANTIGRAVITY_IDE_VERSION ?= 2.5.5-4923483625488384
-ANTIGRAVITY_IDE_URL ?= https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/$(ANTIGRAVITY_IDE_VERSION)/linux-x64/Antigravity%20IDE.tar.gz
+ANTIGRAVITY_IDE_VERSION ?=
+ANTIGRAVITY_IDE_URL ?=
+ANTIGRAVITY_IDE_DOWNLOAD_PAGE ?= https://antigravity.google/download/
 ANTIGRAVITY_IDE_DEST ?= $(HOME)/apps/AntigravityIDE
 ANTIGRAVITY_IDE_TMP ?= /tmp/antigravity-ide.tar.gz
 
 install-antigravity-ide:
 	@set -euo pipefail; \
-	URL="$(ANTIGRAVITY_IDE_URL)"; DEST="$(ANTIGRAVITY_IDE_DEST)"; TMP="$(ANTIGRAVITY_IDE_TMP)"; \
+	DEST="$(ANTIGRAVITY_IDE_DEST)"; TMP="$(ANTIGRAVITY_IDE_TMP)"; ver=""; \
+	if [ -n "$(ANTIGRAVITY_IDE_URL)" ]; then \
+		URL="$(ANTIGRAVITY_IDE_URL)"; \
+	else \
+		if [ -n "$(ANTIGRAVITY_IDE_VERSION)" ]; then \
+			ver="$(ANTIGRAVITY_IDE_VERSION)"; \
+		else \
+			match="$$(curl -fsSL "$(ANTIGRAVITY_IDE_DOWNLOAD_PAGE)" | grep -oE 'antigravity/stable/[^/" ]+/linux-x64/Antigravity%20IDE\.tar\.gz' | sed -n '1p' || true)"; \
+			ver="$${match#antigravity/stable/}"; ver="$${ver%%/*}"; \
+			[ -n "$$ver" ] || { echo "ERROR: could not detect latest Antigravity IDE version from $(ANTIGRAVITY_IDE_DOWNLOAD_PAGE) — pin with ANTIGRAVITY_IDE_VERSION=<ver>" >&2; exit 1; }; \
+			echo "   Detected latest Antigravity IDE: $$ver"; \
+		fi; \
+		URL="https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/$$ver/linux-x64/Antigravity%20IDE.tar.gz"; \
+	fi; \
 	DESKTOP_DIR="$$(xdg-user-dir DESKTOP 2>/dev/null || echo "$$HOME/Desktop")"; \
 	DISP_URL="$$(printf '%s' "$$URL" | sed 's/%20/ /g')"; \
-	echo "⬇️  Antigravity IDE ($$(basename "$$DISP_URL")) → $$DEST"; \
+	echo "⬇️  Antigravity IDE $${ver:-$$(basename "$$DISP_URL")} → $$DEST"; \
 	mkdir -p "$$DEST" "$$HOME/.local/bin" "$$HOME/.local/share/applications" "$$HOME/.local/share/icons" "$$DESKTOP_DIR"; \
-	if [ -f "$$HOME/Downloads/Antigravity IDE.tar.gz" ] && echo "$$URL" | grep -q "Antigravity%20IDE.tar.gz"; then \
-		echo "   Using cached ~/Downloads/Antigravity IDE.tar.gz (override with ANTIGRAVITY_IDE_URL=… or rm the file)"; \
-		cp "$$HOME/Downloads/Antigravity IDE.tar.gz" "$$TMP"; \
+	CACHE="$$HOME/Downloads/Antigravity IDE.tar.gz"; use_cache=""; \
+	if [ -f "$$CACHE" ]; then \
+		remote_size="$$(curl -fsSI "$$URL" | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ll]ength:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | tail -n1 || true)"; \
+		cache_size="$$(stat -c %s "$$CACHE" 2>/dev/null || echo 0)"; \
+		if [ -n "$$remote_size" ] && [ "$$remote_size" = "$$cache_size" ]; then use_cache=1; fi; \
+	fi; \
+	if [ -n "$$use_cache" ]; then \
+		echo "   Using cached $$CACHE (size matches latest — still current; rm to force re-download)"; \
+		cp "$$CACHE" "$$TMP"; \
 	else \
 		echo "   Downloading $$URL"; \
 		curl -fsSL "$$URL" -o "$$TMP"; \
@@ -942,7 +954,7 @@ install-antigravity-ide:
 	ln -sf "antigravity-ide" "$$HOME/.local/bin/agy-ide"; \
 	chmod +x "$$HOME/.local/bin/antigravity-ide" 2>/dev/null || true; \
 	_write_desktop() { dest="$$1"; icon="$$2"; bin="$$3"; \
-		printf '%s\n' '[Desktop Entry]' 'Name=Antigravity IDE' 'Comment=Antigravity IDE 2.5.5 — VS Code fork (portable tar.gz)' 'GenericName=Text Editor' "Exec=$$bin %F" "Icon=$$icon" 'Type=Application' 'StartupNotify=false' 'StartupWMClass=Antigravity IDE' 'Categories=TextEditor;Development;IDE;' 'MimeType=application/x-antigravity-workspace;' 'Keywords=vscode;antigravity;' 'Actions=new-window;' '' '[Desktop Action new-window]' 'Name=New Window' "Exec=$$bin --new-window %F" "Icon=$$icon" > "$$dest"; \
+		printf '%s\n' '[Desktop Entry]' 'Name=Antigravity IDE' 'Comment=Antigravity IDE — VS Code fork (portable tar.gz)' 'GenericName=Text Editor' "Exec=$$bin %F" "Icon=$$icon" 'Type=Application' 'StartupNotify=false' 'StartupWMClass=Antigravity IDE' 'Categories=TextEditor;Development;IDE;' 'MimeType=application/x-antigravity-workspace;' 'Keywords=vscode;antigravity;' 'Actions=new-window;' '' '[Desktop Action new-window]' 'Name=New Window' "Exec=$$bin --new-window %F" "Icon=$$icon" > "$$dest"; \
 	}; \
 	_write_desktop "$$HOME/.local/share/applications/antigravity-ide.desktop" "$$ICON_FIELD" "$$DEST/antigravity-ide"; chmod 644 "$$HOME/.local/share/applications/antigravity-ide.desktop"; \
 	_write_desktop "$$DESKTOP_DIR/antigravity-ide.desktop" "$$ICON_FIELD" "$$DEST/antigravity-ide"; chmod 644 "$$DESKTOP_DIR/antigravity-ide.desktop"; chmod +x "$$DESKTOP_DIR/antigravity-ide.desktop" 2>/dev/null || true; gio set "$$DESKTOP_DIR/antigravity-ide.desktop" metadata::trusted true 2>/dev/null || true; \
@@ -1114,7 +1126,7 @@ install-cli-opencode:
 # Upstream installer: https://antigravity.google/cli/install.sh  (shells out to agy install)
 # Manifest: https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<platform>.json
 # Payload: cli_linux_x64.tar.gz (one file: "antigravity" 199M ELF) → installed as "agy", sha512-verified
-# Supports ANTIGRAVITY_CLI_VERSION=1.1.20 pin or latest (default resolves via manifest)
+# Supports ANTIGRAVITY_CLI_VERSION=<ver> pin or latest (default resolves via manifest)
 ANTIGRAVITY_CLI_VERSION ?=
 ANTIGRAVITY_CLI_MANIFEST_BASE ?= https://antigravity-cli-auto-updater-974169037036.us-central1.run.app
 install-cli-antigravity:
@@ -1426,7 +1438,9 @@ config-reasonix:
 
 # OpenCode config files managed as symlinks: ~/.config/opencode/<name> -> ~/keyfiles/dotopencode/<name>.
 # Extend this list to manage additional files; the config-opencode target loops over it.
-OPENCODE_CONFIG_FILES ?= opencode.jsonc tui.json oh-my-opencode-slim.json
+# OMO (oh-my-opencode-slim) config is NOT here: it is versioned in this repo under
+# config/opencode/oh-my-opencode/ and linked in the second loop below.
+OPENCODE_CONFIG_FILES ?= opencode.jsonc tui.json
 
 # Ensure each file in ~/.config/opencode/ is a symlink to ~/keyfiles/dotopencode/<name>.
 # - If the keyfiles source exists: an existing target (file or wrong link) is backed
@@ -1439,9 +1453,9 @@ config-opencode:
 	SRC_DIR="$(HOME)/keyfiles/dotopencode"; \
 	mkdir -p "$$OC_HOME" "$$SRC_DIR"; \
 	link_one() { \
-		name="$$1"; \
+		name="$$1"; src_dir="$$2"; \
 		CONFIG="$$OC_HOME/$$name"; \
-		SOURCE="$$SRC_DIR/$$name"; \
+		SOURCE="$$src_dir/$$name"; \
 		if [ -L "$$CONFIG" ] && [ "$$(readlink -f "$$CONFIG")" = "$$(readlink -f "$$SOURCE")" ]; then \
 			echo "✅ opencode $$name already links to $$SOURCE"; \
 		elif [ ! -e "$$SOURCE" ] && [ -f "$$CONFIG" ] && [ ! -L "$$CONFIG" ]; then \
@@ -1457,7 +1471,9 @@ config-opencode:
 			echo "✅ Created symlink: $$CONFIG -> $$SOURCE"; \
 		fi; \
 	}; \
-	for name in $(OPENCODE_CONFIG_FILES); do link_one "$$name"; done
+	for name in $(OPENCODE_CONFIG_FILES); do link_one "$$name" "$$SRC_DIR"; done; \
+	OMO_SRC="$(CURDIR)/config/opencode/oh-my-opencode"; \
+	for name in oh-my-opencode-slim.jsonc oh-my-opencode-slim; do link_one "$$name" "$$OMO_SRC"; done
 
 install-gemini-cli:
 	npm install -g @google/gemini-cli

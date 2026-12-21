@@ -187,8 +187,8 @@ step2_obsidian() {
 
 # Step 3: relink agent folders. Only proposed when at least one agent folder is
 # missing; otherwise the available link commands are just mentioned.
-RELINK_DIRS=(.claude .kilo .opencode .specify)
-RELINK_COMMANDS=(link-claude link-kilo link-opencode link-specify)
+RELINK_DIRS=(.claude .kilo .opencode .agents .specify)
+RELINK_COMMANDS=(link-claude link-kilo link-opencode link-agents link-specify)
 
 step3_relink() {
     local missing=()

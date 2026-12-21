@@ -427,6 +427,39 @@ See [docs/ai-files-skills-lock.md](docs/ai-files-skills-lock.md),
 [docs/ai-files-skills-install.md](docs/ai-files-skills-install.md) and
 [docs/ai-files-skills-remove.md](docs/ai-files-skills-remove.md).
 
+### ai-files agents
+
+Agents (subagent `.md` definitions) live in the warehouse
+`.ai-files/agents/` (top-level `*.md` + namespace dirs like `ag-kit/`)
+and are **opt-in: none are linked by default**. Neither `make build`
+nor `ai-files update link-*` activates any agent.
+
+```bash
+ai-files agents                    # interactive fzf UI (enable/disable/toggle)
+ai-files agent enable <name>       # link one agent into .claude/.kilo/.opencode/.agents
+ai-files agent disable <name>      # unlink it
+ai-files agents add <REPO>         # install agents from a git repository
+ai-files agents add <REPO> --list  # list available agents
+ai-files agents add <REPO> --all --global   # install to ~/.claude/agents/
+ai-files agents remove <name>      # unlink + delete from the warehouse
+```
+
+Names: bare leaf (`debugger`) resolves when unique; use the qualified
+name (`ag-kit/debugger`) when the same leaf exists in several
+namespaces. Enable links `<leaf>.md` relatively into all four agent
+dirs; `--claude-only/--kilo-only/--opencode-only/--agents-only` scope
+it to one.
+
+There is no `agents-lock.json`: agent files persist in `.ai-files/agents/`
+(`ai-files update files` never deletes them), so commit-installed agents
+survive updates.
+
+**Migration note** — deployments from older builds may still carry
+every agent linked (including whole-namespace dir links like
+`.claude/agents/ag-kit`). Run `ai-files agents`, select all and press
+`d`, then `ai-files agent disable ag-kit/<name>` once to remove the
+legacy namespace link.
+
 ### ai-files worktree
 
 Set up ai-files symlinks in git worktrees. This utility automatically configures AI coding agent symlinks and configuration files when working with git worktrees, ensuring each worktree has access to the main repository's AI files configuration.
@@ -558,7 +591,7 @@ ai-files setup [--shared-memory]
 0. Bootstrap `.ai-files/` if missing (`ai-files update files`)
 1. Sync `.ai-files/VERSION` from `dist/` if stale (`ai-files update files`)
 2. Obsidian integration config — shows current config via `ai-files config`, or offers `ai-files config setup` when the `aifiles.*` keys are missing
-3. Relink agent folders — per-agent y/N for `link-claude`, `link-kilo`, `link-opencode`, `link-specify`
+3. Relink agent folders — per-agent y/N for `link-claude`, `link-kilo`, `link-opencode`, `link-agents`, `link-specify`
 4. Initialize graphify — copies `.graphifyignore` to the repo root when `graphify-out/` is absent (a present `.graphifyignore` counts as done); then validates the graphify backend stored in repo git config (`aifiles.graphify-backend` / `aifiles.graphify-model`) — when unset, offers a numbered selection over graphify built-ins + registered custom providers (`ollama-local` is the default). Choosing `ollama-local` asks for the model: an fzf picker over presets (`glm-4.7-flash`, `deepseek-coder-v2:latest`) plus installed models, any custom name accepted (plain prompt when fzf is absent); the choice is validated against `ollama list`, offering `ollama pull` on the spot — a failed pull re-asks, declining keeps the name unverified
 5. Create missing dotfile templates — `.mcp.json`, `opencode.json`, `zcode.json` copied from the ai-files install root
 6. Register known MCP servers when missing — offers `ai-files mcp add repo-memory` / `add ssh-manager` (each writes `.mcp.json`, `opencode.json`, `zcode.json` in one run); when the repo is a nested checkout (`<git-repo-name>/<clone-folder>`) or `--shared-memory` was passed, additionally proposes sharing the memory DB + session files at `../.ai-files-shared/`; finally validates the memory DB path on every run — a global `MCP_MEMORY_SQLITE_PATH` env var (or the stored `aifiles.memory-db-path` git-config key) wins over whatever the configs use, realigning all three via `ai-files mcp memory-path` and offering a memory import when both old and new DBs exist
@@ -625,6 +658,7 @@ fake `claude` CLI, `marketplace.json` generation), and one suite per skills
 tool — `test-skills-add.sh`, `test-skills-install.sh`, `test-skills-remove.sh`,
 `test-skills-lock.sh`, `test-skills-explore.sh`, `test-skills-sync.sh`,
 `test-skill-enable.sh`, `test-skill-disable.sh` — plus
+`test-agents-cli.sh` (agent enable/disable/add/remove, opt-in default),
 `test-skills-interop-vercel.sh`, which validates the lock against the native
 vercel-labs `skills` CLI via `npx` (skips gracefully when offline), and
 `test-update.sh` covers
