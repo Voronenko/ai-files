@@ -654,7 +654,9 @@ main() {
     check_git
     check_yq
     check_python3
-    check_fzf  # Optional, doesn't fail if missing
+    # Optional helper probe: bare call under `set -e` must not abort the
+    # script when fzf is missing (CI runners don't ship it).
+    check_fzf || true
 
     # Normalize URL
     local repo_url
