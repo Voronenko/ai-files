@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""
+hostsupdater — manage FQDN aliases in a hosts file (default: /etc/hosts).
+
+Agent-friendly, raw-executable alternative to the vagrant-hostsupdater plugin.
+Every operation is idempotent: re-adding an existing alias or removing an
+absent one succeeds without touching the file. `list` output is machine
+readable: one fqdn per line, no headers.
+
+Usage:
+  hostsupdater list <ip>                 List fqdn aliases for an ip
+  hostsupdater add <ip> <fqdn>           Add alias (creates the ip line if absent)
+  hostsupdater remove <ip> <fqdn>        Remove one alias, keep the rest
+  hostsupdater remove-all <ip>           Remove the ip line(s) with all aliases
+  hostsupdater [--file PATH] <command>   Operate on another hosts file
+
+Options:
+  --file PATH   hosts file to operate on (default: /etc/hosts)
+
+Exit codes:
+  0  success, including idempotent no-ops
+  1  operational error (no entry on list, permission/sudo failure, refused op)
+  2  usage error (bad arguments, invalid ip or fqdn)
+
+Notes:
+  * Writes to /etc/hosts fall back to `sudo -n /usr/bin/tee /etc/hosts`
+    (needs a passwordless sudoers grant — the error message shows the exact
+    lines to add). Other --file paths are written directly, never via sudo.
+  * The name "localhost" cannot be removed; remove-all is refused for the
+    loopback addresses 127.0.0.1 and ::1.
+  * An fqdn already mapped to a different ip is ignored (no move, no warning).
+
+Examples:
+  hostsupdater list 127.0.0.1
+  hostsupdater add 192.168.33.10 myapp.test
+  hostsupdater remove 192.168.33.10 myapp.test
+  hostsupdater remove-all 192.168.33.10
+"""
+import argparse
+import getpass
+import ipaddress
+import re
+import subprocess
+import sys
+
+DEFAULT_FILE = "/etc/hosts"
+FQDN_RE = re.compile(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$")
+LOOPBACK_REFUSAL = ("127.0.0.1", "::1")
+
+
+def die(msg, code=1):
+    print(f"❌ {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def check_ip(value):
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        die(f"invalid ip address: {value!r}", 2)
+
+
+def check_fqdn(value):
+    fqdn = value.lower()
+    if not FQDN_RE.match(fqdn) or ".." in fqdn:
+        die(f"invalid fqdn: {value!r}", 2)
+    return fqdn
+
+
+def parse_entry(line):
+    """Return (canonical_ip, names, comment) or None for non-entry lines."""
+    body = line.rstrip("\n")
+    stripped = body.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    host_part, comment = body, ""
+    hash_pos = body.find("#")
+    if hash_pos != -1:
+        host_part, comment = body[:hash_pos], body[hash_pos + 1:].strip()
+    tokens = host_part.split()
+    if not tokens:
+        return None
+    try:
+        ip = str(ipaddress.ip_address(tokens[0]))
+    except ValueError:
+        return None
+    return ip, tokens[1:], comment
+
+
+def find_entry(lines, ip):
+    """First hosts line for ip → (index, entry); (None, None) if absent."""
+    for i, line in enumerate(lines):
+        e = parse_entry(line)
+        if e and e[0] == ip:
+            return i, e
+    return None, None
+
+
+def format_entry(ip, names, comment):
+    line = f"{ip}\t{' '.join(names)}"
+    if comment:
+        line += f"  # {comment}"
+    return line + "\n"
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError as e:
+        die(f"cannot read {path}: {e}")
+
+
+def sudo_tee(path, text):
+    try:
+        r = subprocess.run(
+            ["sudo", "-n", "/usr/bin/tee", path],
+            input=text.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except OSError:
+        return False
+    return r.returncode == 0
+
+
+def save(path, text):
+    if not text.endswith("\n"):
+        text += "\n"
+    # ponytail: plain truncate-write, no tmp+rename/locking — matches
+    # vagrant-hostsupdater semantics; add both if corruption ever matters
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    except PermissionError:
+        if path != DEFAULT_FILE:
+            die(f"cannot write {path}: permission denied "
+                f"(sudo fallback only applies to {DEFAULT_FILE})")
+        if not sudo_tee(path, text):
+            user = getpass.getuser()
+            die(f"cannot write {path}: passwordless sudo unavailable.\n"
+                f"Add this to /etc/sudoers.d/ (via visudo) to enable unattended use:\n"
+                f"  Cmnd_Alias HOSTS_UPDATE = /usr/bin/tee /etc/hosts\n"
+                f"  {user} ALL=(root) NOPASSWD: HOSTS_UPDATE")
+    except OSError as e:
+        die(f"cannot write {path}: {e}")
+
+
+def cmd_list(args):
+    ip = check_ip(args.ip)
+    _, e = find_entry(load(args.file).splitlines(keepends=True), ip)
+    if e is None:
+        die(f"no hosts entry for {ip}")
+    for name in e[1]:
+        print(name)
+
+
+def cmd_add(args):
+    ip, fqdn = check_ip(args.ip), check_fqdn(args.fqdn)
+    lines = load(args.file).splitlines(keepends=True)
+    i, e = find_entry(lines, ip)
+    if e is None:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines.append(f"{ip}\t{fqdn}\n")
+    else:
+        names, comment = e[1], e[2]
+        if fqdn in (n.lower() for n in names):
+            print(f"✅ {fqdn} already assigned to {ip}")
+            return
+        names.append(fqdn)
+        lines[i] = format_entry(ip, names, comment)
+    save(args.file, "".join(lines))
+    print(f"✅ added {fqdn} -> {ip}")
+
+
+def cmd_remove(args):
+    ip, fqdn = check_ip(args.ip), check_fqdn(args.fqdn)
+    if fqdn == "localhost":
+        die(f"refusing to remove 'localhost' (line for {ip}) — required by the system")
+    lines = load(args.file).splitlines(keepends=True)
+    i, e = find_entry(lines, ip)
+    if e is None or fqdn not in (n.lower() for n in e[1]):
+        print(f"✅ nothing to remove ({fqdn} not on {ip})")
+        return
+    names = [n for n in e[1] if n.lower() != fqdn]
+    if names:
+        lines[i] = format_entry(ip, names, e[2])
+    else:
+        del lines[i]
+    save(args.file, "".join(lines))
+    print(f"✅ removed {fqdn} from {ip}")
+
+
+def cmd_remove_all(args):
+    ip = check_ip(args.ip)
+    if ip in LOOPBACK_REFUSAL:
+        die(f"refusing remove-all on loopback {ip} — use 'remove {ip} <fqdn>' per alias")
+    lines = load(args.file).splitlines(keepends=True)
+    kept, removed = [], 0
+    for line in lines:
+        e = parse_entry(line)
+        if e and e[0] == ip:
+            if any(n.lower() == "localhost" for n in e[1]):
+                die(f"refusing remove-all on {ip}: line contains 'localhost'")
+            removed += 1
+            continue
+        kept.append(line)
+    if not removed:
+        print(f"✅ nothing to remove (no entries for {ip})")
+        return
+    save(args.file, "".join(kept))
+    plural = "entry" if removed == 1 else "entries"
+    print(f"✅ removed {removed} {plural} for {ip}")
+
+
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog="hostsupdater",
+        description="Manage FQDN aliases in a hosts file (default: /etc/hosts), "
+                    "vagrant-hostsupdater style. Idempotent, agent-friendly.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="examples:\n"
+               "  hostsupdater list 127.0.0.1\n"
+               "  hostsupdater add 192.168.33.10 myapp.test\n"
+               "  hostsupdater remove 192.168.33.10 myapp.test\n"
+               "  hostsupdater remove-all 192.168.33.10\n\n"
+               "exit codes: 0 success (no-ops included) · 1 operational error · 2 usage error")
+    p.add_argument("--file", default=DEFAULT_FILE, metavar="PATH",
+                   help="hosts file to operate on (default: %(default)s)")
+    sub = p.add_subparsers(dest="command", metavar="<command>")
+    for name, func, help_text, req in (
+            ("list", cmd_list, "list fqdn aliases for an ip", ["ip"]),
+            ("add", cmd_add, "add an fqdn alias to an ip", ["ip", "fqdn"]),
+            ("remove", cmd_remove, "remove one fqdn alias, keep the rest", ["ip", "fqdn"]),
+            ("remove-all", cmd_remove_all, "remove all aliases of an ip", ["ip"])):
+        sp = sub.add_parser(name, help=help_text)
+        for r in req:
+            sp.add_argument(r)
+        sp.set_defaults(func=func)
+    return p
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    parser = build_parser()
+    if not argv:
+        parser.print_help(sys.stdout)
+        return 2
+    args = parser.parse_args(argv)
+    args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
