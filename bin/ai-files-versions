@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""check-versions — installed vs available versions for every tool the
+ai-files Makefile provisions via install-* targets (CLIs, MCP servers,
+console tools, desktop apps).
+
+Prints a table: Tool | Installed | Available | Status | Upgrade command.
+The upgrade command is the tool's own `make <install-target>` (every
+install-* target is an idempotent install-or-upgrade). Exit code is
+always 0 — this is a report, not a gate. Network failures degrade the
+affected cell to "?" / "unknown".
+
+Usage: make check-versions              # table only
+       python3 bin/ai-files-versions --upgrade   # + copy-paste upgrade command list
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+VER = re.compile(r"\d+(?:\.\d+)+")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+UA = {"User-Agent": "ai-files-versions"}
+GCS_BASE = ("https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad"
+            "-8dfa-d59b1c096819/claude-code-releases")
+ANTIGRAVITY_MANIFEST = ("https://antigravity-cli-auto-updater-974169037036"
+                        ".us-central1.run.app/manifests/linux_amd64.json")
+ANTIGRAVITY_PAGE = "https://antigravity.google/download/"
+PRIME_AGENT_R2 = "https://pub-728493de92a943e2a9b2d17b4719f318.r2.dev"
+
+Tool = namedtuple("Tool", "name target channel key bin mcp installed_fn latest_fn upgrade")
+
+
+def T(name, target, channel, key=None, bin=None, mcp=None, installed_fn=None, latest_fn=None, upgrade=None):
+    return Tool(name, target, channel, key, bin, mcp, installed_fn, latest_fn, upgrade)
+
+
+# ---------------------------------------------------------------- http / cache
+
+GH_TOKEN = None
+
+
+def _gh_token():
+    t = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if t:
+        return t
+    try:  # gh CLI's token lifts api.github.com from 60 to 5000 req/hour
+        return subprocess.run(["gh", "auth", "token"], capture_output=True,
+                              text=True, timeout=5).stdout.strip() or None
+    except Exception:
+        return None
+
+
+def http(url):
+    req = Request(url, headers=dict(UA))
+    if GH_TOKEN and "api.github.com" in url:
+        req.add_header("Authorization", "Bearer " + GH_TOKEN)
+    with urlopen(req, timeout=15) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+_cache = {}
+
+
+def cached(key, fn):
+    if key not in _cache:
+        try:
+            _cache[key] = fn()
+        except Exception:
+            _cache[key] = None
+    return _cache[key]
+
+
+# ---------------------------------------------------------------- local probes
+
+def which_local(name, extra=()):
+    p = os.path.join(ROOT, "bin", name)
+    if os.path.isfile(p) and os.access(p, os.X_OK):
+        return p
+    for e in extra:
+        if os.path.isfile(os.path.expanduser(e)) and os.access(os.path.expanduser(e), os.X_OK):
+            return os.path.expanduser(e)
+    return shutil.which(name)
+
+
+def probe(name, extra=()):
+    """Best-effort installed version: run `<bin> --version | -V | version`."""
+    path = which_local(name, extra)
+    if not path:
+        return None
+    for args in (["--version"], ["-V"], ["version"]):
+        try:
+            r = subprocess.run([path, *args], capture_output=True, text=True, timeout=20)
+            m = VER.search(((r.stdout or "") + " " + (r.stderr or "")).strip())
+            if m:
+                return m.group(0)
+        except Exception:
+            continue
+    return "? (no --version)"
+
+
+def pipx_map():
+    r = subprocess.run(["pipx", "list", "--short"], capture_output=True, text=True, timeout=60)
+    out = {}
+    for line in (r.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and VER.fullmatch(parts[-1]):
+            out[parts[0]] = parts[-1]
+    return out
+
+
+def npm_map():
+    r = subprocess.run(["npm", "ls", "-g", "--depth=0"], capture_output=True, text=True, timeout=120)
+    out = {}
+    for line in (r.stdout or "").splitlines():
+        if "──" not in line:
+            continue
+        tail = line.split("──", 1)[1].strip()
+        pkg, _, ver = tail.rpartition("@")
+        if pkg and ver:
+            out[pkg] = ver
+    return out
+
+
+def dpkg_version(pkg):
+    r = subprocess.run(["dpkg-query", "-W", "-f=${Version}", pkg],
+                       capture_output=True, text=True, timeout=15)
+    m = VER.search(r.stdout or "")
+    return m.group(0) if r.returncode == 0 and m else None
+
+
+def appimage_version(pattern):
+    import glob
+    hits = glob.glob(os.path.expanduser(pattern))
+    if not hits:
+        return None
+    m = VER.search(os.path.basename(sorted(hits)[-1]))
+    return m.group(0) if m else "appimage"
+
+
+# ------------------------------------------------------------ latest fetchers
+
+def latest_pypi(pkg):
+    return json.loads(http("https://pypi.org/pypi/%s/json" % pkg.split("[")[0]))["info"]["version"]
+
+
+def latest_npm(pkg):
+    return json.loads(http("https://registry.npmjs.org/%s/latest" % quote(pkg, safe="")))["version"]
+
+
+def latest_gh(repo):
+    d = json.loads(http("https://api.github.com/repos/%s/releases/latest" % repo))
+    return d["tag_name"].lstrip("v")
+
+
+def latest_opencode():
+    return json.loads(http("https://opencode.ai/update/api/latest/cli/npm"))["version"]
+
+
+def latest_claude():
+    return http(GCS_BASE + "/latest").strip()
+
+
+def latest_grok():
+    return http("https://x.ai/cli/stable").strip()
+
+
+def latest_agy():
+    return json.loads(http(ANTIGRAVITY_MANIFEST))["version"]
+
+
+def latest_prime_agent():
+    return http(PRIME_AGENT_R2 + "/stable").strip().lstrip("v")
+
+
+def latest_antigravity_page():
+    text = cached(ANTIGRAVITY_PAGE, lambda: http(ANTIGRAVITY_PAGE))
+    if not text:
+        return None, None
+    hub = re.search(r"antigravity-hub/([^/\" ]+)/linux-x64/Antigravity\.tar\.gz", text)
+    ide = re.search(r"antigravity/stable/([^/\" ]+)/linux-x64/Antigravity%20IDE\.tar\.gz", text)
+    return (hub.group(1) if hub else None), (ide.group(1) if ide else None)
+
+
+# ------------------------------------------------------------------- inventory
+
+NPM = {}   # filled lazily before the parallel run
+PIPX = {}
+
+
+def installed_npm(t):
+    # npm ls runs under the default node; tools pinned to another node version
+    # (bmad-method, openspec) are found via their wrapper probe instead.
+    return NPM.get(t.key) or (probe(t.bin) if t.bin else None)
+
+
+def installed_pipx(pkg, binname):
+    return PIPX.get(pkg.split("[")[0]) or probe(binname)
+
+
+TOOLS = [
+    # --- pipx / PyPI -------------------------------------------------------
+    T("graphify", "install-graphify", "pipx", "graphifyy", "graphify", mcp="graphify-mcp"),
+    T("aider", "install-cli-aider", "pipx", "aider-chat", "aider"),
+    T("specify (spec-kit)", "install-spec-kit", "pipx", "specify-cli", "specify",
+      upgrade="make upgrade-spec-kit-cli"),  # repo installs from git ref; PyPI may lag
+    T("memory", "install-mcp-memory-service", "pipx", "mcp-memory-service", "memory", mcp="repo-memory"),
+    T("mcp-atlassian (jira)", "install-mcp-jira", "pipx", "mcp-atlassian", "mcp-atlassian"),
+    # --- npm ---------------------------------------------------------------
+    T("bmad-method", "install-spec-bmad", "npm", "bmad-method", bin="bmad-method"),
+    T("openspec", "install-spec-openspec", "npm", "@fission-ai/openspec", bin="openspec"),
+    T("mermaid-cli", "install-mermaid-cli", "npm", "@mermaid-js/mermaid-cli", "mmdc"),
+    T("task-master", "install-cli-taskmaster", "npm", "task-master-ai", "task-master"),
+    T("commandcode", "install-cli-commandcode", "npm", "command-code"),
+    T("mcp-ssh-manager", "install-mcp-ssh-manager", "npm", "mcp-ssh-manager", mcp="ssh-manager"),
+    T("gemini-cli", "install-gemini-cli", "npm", "@google/gemini-cli", "gemini"),
+    T("prime-agent", "install-cli-prime-agent", "endpoint", bin="prime-agent",
+      installed_fn=lambda: NPM.get("prime-agent") or probe("prime-agent"),
+      latest_fn=latest_prime_agent),
+    # --- GitHub-release binaries -------------------------------------------
+    T("goose", "install-ai-goose-cli", "github", "block/goose", "goose"),
+    T("goose-desktop", "install-desktop-ai-goose", "github", "block/goose",
+      installed_fn=lambda: dpkg_version("goose")),
+    T("aider-desk", "install-aider-desk", "github", "hotovo/aider-desk",
+      installed_fn=lambda: appimage_version(os.path.join(ROOT, "bin", "aider-desk-*AppImage"))),
+    T("rtk", "install-rtk", "github", "rtk-ai/rtk", "rtk"),
+    T("reasonix", "install-cli-reasonix", "github", "esengine/DeepSeek-Reasonix", "reasonix"),
+    T("agent-browser", "install-cli-agent-browser", "github", "vercel-labs/agent-browser", "agent-browser"),
+    T("ripgrep (rg)", "install-console-ripgrep", "github", "BurntSushi/ripgrep", "rg"),
+    T("ast-grep", "install-console-ast-grep", "github", "ast-grep/ast-grep", "ast-grep"),
+    T("tgrep", "install-console-tgrep", "github", "microsoft/tgrep", "tgrep"),
+    T("pi", "install-cli-pi-agent", "github", "badlogic/pi-mono", "pi",
+      installed_fn=lambda: (open(p).read().strip().lstrip("v")
+                            if os.path.isfile(p := os.path.join(ROOT, "bin", ".pi-version"))
+                            else probe("pi"))),
+    T("codegraph", "install-codegraph", "github", "colbymchenry/codegraph", "codegraph", mcp="codegraph"),
+    T("opencode1 (legacy)", "install-cli-opencode1", "github", "anomalyco/opencode", "opencode1"),
+    # --- special endpoints ---------------------------------------------------
+    T("opencode", "install-cli-opencode", "endpoint", bin="opencode",
+      installed_fn=lambda: probe("opencode"), latest_fn=latest_opencode),
+    T("claude-code", "install-cli-claude-code", "endpoint", bin="claude",
+      installed_fn=lambda: probe("claude", extra=["~/.local/bin/claude"]),
+      latest_fn=latest_claude),
+    T("grok", "install-grok-amd64", "endpoint", bin="grok",
+      installed_fn=lambda: probe("grok"), latest_fn=latest_grok),
+    T("agy", "install-cli-antigravity", "endpoint", bin="agy",
+      installed_fn=lambda: probe("agy"), latest_fn=latest_agy),
+    T("antigravity2", "install-antigravity2", "endpoint",
+      installed_fn=lambda: "portable" if os.path.isfile(
+          os.path.expanduser("~/apps/Antigravity2/antigravity")) else None,
+      latest_fn=lambda: latest_antigravity_page()[0]),
+    T("antigravity-ide", "install-antigravity-ide", "endpoint",
+      installed_fn=lambda: "portable" if os.path.isfile(
+          os.path.expanduser("~/apps/AntigravityIDE/antigravity-ide")) else None,
+      latest_fn=lambda: latest_antigravity_page()[1]),
+    T("opencode-desktop", "install-opencode-desktop", "endpoint",
+      installed_fn=lambda: "appimage" if os.path.isfile(
+          os.path.join(ROOT, "bin", "opencode-desktop.AppImage")) else None,
+      latest_fn=lambda: "always latest"),
+    # --- local links / ephemeral --------------------------------------------
+    T("obsidian wrapper", "install-cli-obsidian", "local",
+      installed_fn=lambda: "link" if os.path.islink(
+          os.path.expanduser("~/.local/bin/obsidian")) else None,
+      latest_fn=lambda: "—"),
+    T("ai-files", "install-cli-to-local-bin", "local",
+      installed_fn=lambda: probe("ai-files", extra=["~/.local/bin/ai-files"]),
+      latest_fn=lambda: "—"),
+    T("oh-my-opencode-slim", "install-opencode-ohmy-slim", "local",
+      installed_fn=lambda: "bunx (ephemeral)", latest_fn=lambda: "always latest"),
+]
+
+
+# ---------------------------------------------------------------------- report
+
+def resolve(t):
+    inst = t.installed_fn() if t.installed_fn else (
+        installed_pipx(t.key, t.bin) if t.channel == "pipx" else
+        installed_npm(t) if t.channel == "npm" else
+        probe(t.bin) if t.bin else None)
+    try:
+        avail = t.latest_fn() if t.latest_fn else (
+            latest_pypi(t.key) if t.channel == "pipx" else
+            latest_npm(t.key) if t.channel == "npm" else
+            latest_gh(t.key) if t.channel == "github" else None)
+    except Exception:
+        avail = None
+    return t, inst, avail
+
+
+def status(inst, avail):
+    if inst is None:
+        return "MISSING"
+    if avail is None or str(avail) in ("—", "always latest"):
+        return "?" if str(inst).startswith("?") else "OK"
+    mi, ma = VER.search(str(inst)), VER.search(str(avail))
+    if not mi or not ma:
+        return "unknown"
+    return "OK" if mi.group(0) == ma.group(0) else "UPDATE"
+
+
+def main():
+    global NPM, PIPX, GH_TOKEN
+    GH_TOKEN = _gh_token()
+    for fn, store in ((pipx_map, "PIPX"), (npm_map, "NPM")):
+        try:
+            val = fn()
+        except Exception:
+            val = {}
+        if store == "PIPX":
+            PIPX = val
+        else:
+            NPM = val
+
+    rows = []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for t, inst, avail in ex.map(resolve, TOOLS):
+            label = t.name + (" [%s]" % t.mcp if t.mcp else "")
+            rows.append((label, str(inst) if inst is not None else "—",
+                         str(avail) if avail is not None else "—",
+                         status(inst, avail),
+                         t.upgrade or ("make " + t.target)))
+
+    w = (max(len(r[0]) for r in rows), max(9, max(len(r[1]) for r in rows)),
+         max(9, max(len(r[2]) for r in rows)), 9)
+    print("%-*s  %-*s  %-*s  %-*s  %s" % (w[0], "Tool", w[1], "Installed",
+                                          w[2], "Available", w[3], "Status", "Upgrade"))
+    print("%s  %s  %s  %s  %s" % ("-" * w[0], "-" * w[1], "-" * w[2], "-" * w[3], "-" * 30))
+    for r in rows:
+        print("%-*s  %-*s  %-*s  %-*s  %s" % (w[0], r[0], w[1], r[1], w[2], r[2], w[3], r[3], r[4]))
+
+    n_upd = sum(1 for r in rows if r[3] == "UPDATE")
+    n_miss = sum(1 for r in rows if r[3] == "MISSING")
+    n_unk = sum(1 for r in rows if r[3] in ("unknown", "?"))
+    print("\n%d tools: %d updatable, %d missing, %d unknown (? = fetch failed, rerun later)"
+          % (len(rows), n_upd, n_miss, n_unk))
+    if "--upgrade" in sys.argv[1:]:
+        cmds = [r[4] for r in rows if r[3] in ("UPDATE", "MISSING")]
+        print("\n# %d command(s) to run (UPDATE + MISSING) — paste into a shell:" % len(cmds))
+        for c in cmds:
+            print(c)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
