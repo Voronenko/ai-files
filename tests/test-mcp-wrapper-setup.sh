@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Test suite for the MCP wrapper setup action
-# (examples/mcp-server-wrapper.example — the same setup() block ships in
+# (mcp-servers/examples/mcp-server-wrapper.example — the same setup() block ships in
 # the keyfiles MCP wrappers: puls-jira-mcp-server and friends).
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXAMPLE="$REPO_ROOT/examples/mcp-server-wrapper.example"
+EXAMPLE="$REPO_ROOT/mcp-servers/examples/mcp-server-wrapper.example"
 
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "PASS: $1"; }

@@ -15,7 +15,8 @@ set -euo pipefail
 #                       no .ai-files      -> print copy-paste snippets
 
 # The real MCP server binary this wrapper launches. The default here is the
-# bundled examples/dummy-mcp-server.py (a FastMCP echo server; pip install mcp)
+# bundled dummy-mcp-server.py next to this file (an MCPServer echo server;
+# pip install mcp)
 # — install it on PATH or rely on the fallback exec at the bottom.
 TOOL_COMMAND="dummy-mcp-server"
 

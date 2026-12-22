@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Dummy stdio MCP server for the wrapper boilerplate (examples/mcp-server-wrapper.example).
+"""Dummy stdio MCP server for the wrapper boilerplate
+(mcp-servers/examples/mcp-server-wrapper.example).
 
 Requires the official python SDK: pip install mcp
 (mcp 2.x renamed FastMCP to MCPServer — pin "mcp<2" only for old v1 code.)

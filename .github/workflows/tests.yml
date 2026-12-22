@@ -34,7 +34,7 @@ jobs:
         run: sudo apt-get install -y -q jq
 
       - name: Shellcheck bin scripts
-        run: shellcheck -S warning bin/ai-files-mcp bin/ai-files-setup bin/ai-files-config bin/ai-files-graphify bin/ai-files-marketplace bin/ai-files-marketplace-install bin/ai-files-skills-add bin/ai-files-skills-install bin/ai-files-skills-remove bin/ai-files-skills-explore bin/ai-files-skills-sync bin/ai-files-skill-enable bin/ai-files-skill-disable bin/ai-files-agent-enable bin/ai-files-agent-disable bin/ai-files-agents-add bin/ai-files-agents-remove bin/ai-files-update bin/wrappers/obsidian examples/mcp-server-wrapper.example
+        run: shellcheck -S warning bin/ai-files-mcp bin/ai-files-setup bin/ai-files-config bin/ai-files-graphify bin/ai-files-marketplace bin/ai-files-marketplace-install bin/ai-files-skills-add bin/ai-files-skills-install bin/ai-files-skills-remove bin/ai-files-skills-explore bin/ai-files-skills-sync bin/ai-files-skill-enable bin/ai-files-skill-disable bin/ai-files-agent-enable bin/ai-files-agent-disable bin/ai-files-agents-add bin/ai-files-agents-remove bin/ai-files-update bin/wrappers/obsidian mcp-servers/examples/mcp-server-wrapper.example
 
       - name: Run integration suites
         run: |

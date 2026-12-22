@@ -662,8 +662,9 @@ tool — `test-skills-add.sh`, `test-skills-install.sh`, `test-skills-remove.sh`
 `test-skills-interop-vercel.sh`, which validates the lock against the native
 vercel-labs `skills` CLI via `npx` (skips gracefully when offline),
 `test-mcp-wrapper-setup.sh` covers the `setup` action of the MCP wrapper
-boilerplate (`examples/mcp-server-wrapper.example`: `.ai-files`-aware
-self-registration via `ai-files mcp add`, copy-paste snippets otherwise), and
+boilerplate (`mcp-servers/examples/mcp-server-wrapper.example`:
+`.ai-files`-aware self-registration via `ai-files mcp add`, copy-paste
+snippets otherwise), and
 `test-update.sh` covers
 the `ai-files update` sync/link subcommands (protection rules, default-skill
 linking, legacy `.specify` migration).
