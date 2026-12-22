@@ -660,7 +660,10 @@ tool — `test-skills-add.sh`, `test-skills-install.sh`, `test-skills-remove.sh`
 `test-skill-enable.sh`, `test-skill-disable.sh` — plus
 `test-agents-cli.sh` (agent enable/disable/add/remove, opt-in default),
 `test-skills-interop-vercel.sh`, which validates the lock against the native
-vercel-labs `skills` CLI via `npx` (skips gracefully when offline), and
+vercel-labs `skills` CLI via `npx` (skips gracefully when offline),
+`test-mcp-wrapper-setup.sh` covers the `setup` action of the MCP wrapper
+boilerplate (`examples/mcp-server-wrapper.example`: `.ai-files`-aware
+self-registration via `ai-files mcp add`, copy-paste snippets otherwise), and
 `test-update.sh` covers
 the `ai-files update` sync/link subcommands (protection rules, default-skill
 linking, legacy `.specify` migration).
