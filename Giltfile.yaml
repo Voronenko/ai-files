@@ -93,8 +93,18 @@ repositories:
         dstDir: vendor/agents/ag-kit
       - src: .agents/agent/security-auditor.md
         dstDir: vendor/agents/ag-kit
-      # Rules
-      - src: .agents/rules/GEMINI.md
+      # Rules (upstream modularized GEMINI.md into 6 files, commit 8a102cf)
+      - src: .agents/rules/code-rules.md
+        dstDir: vendor/rules/ag-kit
+      - src: .agents/rules/core-protocol.md
+        dstDir: vendor/rules/ag-kit
+      - src: .agents/rules/design-rules.md
+        dstDir: vendor/rules/ag-kit
+      - src: .agents/rules/quick-reference.md
+        dstDir: vendor/rules/ag-kit
+      - src: .agents/rules/request-routing.md
+        dstDir: vendor/rules/ag-kit
+      - src: .agents/rules/universal-rules.md
         dstDir: vendor/rules/ag-kit
       # Workflows
       - src: .agents/workflows/remember.md
@@ -216,19 +226,26 @@ repositories:
         dstDir: vendor/skills/ag-kit/web-design-guidelines
 
   # obsidian-skills
-  - git: git@github.com:kepano/obsidian-skills.git
+  # NOTE: upstream restructured — root skills/ → plugins/obsidian/skills/ and the
+  # repo moved to the obsidianmd org (old kepano/ URL redirects). Now 7 skills:
+  # obsidian-headless and knap are new.
+  - git: https://github.com/obsidianmd/obsidian-skills.git
     version: main
     sources:
-      - src: skills/obsidian-cli
+      - src: plugins/obsidian/skills/obsidian-cli
         dstDir: vendor/skills/obsidian/obsidian-cli
-      - src: skills/defuddle
+      - src: plugins/obsidian/skills/defuddle
         dstDir: vendor/skills/obsidian/defuddle
-      - src: skills/obsidian-bases
+      - src: plugins/obsidian/skills/obsidian-bases
         dstDir: vendor/skills/obsidian/obsidian-bases
-      - src: skills/obsidian-markdown
+      - src: plugins/obsidian/skills/obsidian-markdown
         dstDir: vendor/skills/obsidian/obsidian-markdown
-      - src: skills/json-canvas
+      - src: plugins/obsidian/skills/json-canvas
         dstDir: vendor/skills/obsidian/json-canvas
+      - src: plugins/obsidian/skills/obsidian-headless
+        dstDir: vendor/skills/obsidian/obsidian-headless
+      - src: plugins/obsidian/skills/knap
+        dstDir: vendor/skills/obsidian/knap
 
   # i-have-adhd skill + hooks
   - git: git@github.com:ayghri/i-have-adhd.git
@@ -264,8 +281,6 @@ repositories:
         dstDir: vendor/skills/mattpocock/prototype
       - src: skills/engineering/research
         dstDir: vendor/skills/mattpocock/research
-      - src: skills/engineering/resolving-merge-conflicts
-        dstDir: vendor/skills/mattpocock/resolving-merge-conflicts
       - src: skills/engineering/setup-matt-pocock-skills
         dstDir: vendor/skills/mattpocock/setup-matt-pocock-skills
       - src: skills/engineering/tdd
@@ -317,7 +332,7 @@ repositories:
 
   # callstackincubator/agent-skills — React Native skills (Callstack)
   # https://github.com/callstackincubator/agent-skills (local: /home/slavko/tmp/agent-skills)
-  # 8 Callstack-maintained skills from skills/ + 3 vendored external skills mirrored in plugins/vendored/.agents/skills/
+  # 9 Callstack-maintained skills from skills/ + 3 vendored external skills mirrored in plugins/vendored/.agents/skills/
   - git: https://github.com/callstackincubator/agent-skills.git
     version: main
     sources:
@@ -337,6 +352,8 @@ repositories:
         dstDir: vendor/skills/callstack/react-navigation
       - src: skills/upgrading-react-native
         dstDir: vendor/skills/callstack/upgrading-react-native
+      - src: skills/writing-user-docs
+        dstDir: vendor/skills/callstack/writing-user-docs
       # vendored external skills mirrored inside the repo (see plugins/vendored/skills-lock.json)
       # agent-device + dogfood ← callstackincubator/agent-device
       # react-native-testing ← callstack/react-native-testing-library
