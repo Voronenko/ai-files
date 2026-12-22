@@ -13,7 +13,6 @@
     "code-reviewer": {
       "inheritModelFrom": "session",
       "description": "Review completed work against the plan and coding standards; read-only, reports Critical/Important/Suggestion findings, does not edit.",
-      "permission": { "*": "deny", "read": "allow", "glob": "allow", "grep": "allow" },
       "color": "#f59e0b"
     },
     "github-workflow-builder": {
@@ -26,95 +25,45 @@
     "deepseek-zai": {
       "orchestrator": {
         "model": "zai-coding-plan/glm-5.3",
-        "variant": "high",
-        "skills": ["*", "!make-interfaces-feel-better"],
-        "mcps": ["*", "!context7", "!gh_app", "!repo_memory"]
+        "variant": "high"
       },
       "oracle": {
         "model": "zai-coding-plan/glm-5.4",
-        "variant": "high",
-        "skills": ["ce-brainstorm", "workers-best-practices", "web-perf"],
-        "mcps": ["codegraph", "searxng", "crawl4ai", "repo_memory"]
-      },
-      "librarian": {
-        "model": "deepseek/deepseek-flash",
-        "variant": "low",
-        "skills": ["customer-research"],
-        "mcps": ["context7", "gh_app", "searxng", "crawl4ai"]
+        "variant": "high"
       },
       "explorer": {
         "model": "deepseek/deepseek-flash",
-        "variant": "low",
-        "skills": [],
-        "mcps": ["codegraph", "repo_memory"]
+        "variant": "low"
       },
       "designer": {
         "model": "zai-coding-plan/glm-5.4",
-        "variant": "medium",
-        "skills": [
-          "make-interfaces-feel-better",
-          "better-icons",
-          "vue",
-          "nuxt",
-          "motion",
-          "image",
-          "marketing-psychology",
-          "video"
-        ],
-        "mcps": ["codegraph"]
+        "variant": "medium"
       },
       "fixer": {
         "model": "zai-coding-plan/glm-5.3",
-        "variant": "high",
-        "skills": ["vitest", "pnpm", "vite", "tsdown"],
-        "mcps": ["codegraph", "searxng", "crawl4ai", "repo_memory"]
+        "variant": "high"
       }
     },
     "deepseek-zai-v2": {
       "orchestrator": {
         "model": "zai-coding-plan-v2/glm-5.3",
-        "variant": "high",
-        "skills": ["*", "!make-interfaces-feel-better"],
-        "mcps": ["*", "!context7", "!gh_app", "!repo_memory"]
+        "variant": "high"
       },
       "oracle": {
         "model": "zai-coding-plan-v2/glm-5.3-flash",
-        "variant": "high",
-        "skills": ["ce-brainstorm", "workers-best-practices", "web-perf"],
-        "mcps": ["codegraph", "searxng", "crawl4ai", "repo_memory"]
-      },
-      "librarian": {
-        "model": "deepseek/deepseek-flash",
-        "variant": "low",
-        "skills": ["customer-research"],
-        "mcps": ["context7", "gh_app", "searxng", "crawl4ai"]
+        "variant": "high"
       },
       "explorer": {
         "model": "deepseek/deepseek-flash",
-        "variant": "low",
-        "skills": [],
-        "mcps": ["codegraph", "repo_memory"]
+        "variant": "low"
       },
       "designer": {
         "model": "zai-coding-plan-v2/glm-5.3-flash",
-        "variant": "medium",
-        "skills": [
-          "make-interfaces-feel-better",
-          "better-icons",
-          "vue",
-          "nuxt",
-          "motion",
-          "image",
-          "marketing-psychology",
-          "video"
-        ],
-        "mcps": ["codegraph"]
+        "variant": "medium"
       },
       "fixer": {
         "model": "zai-coding-plan-v2/glm-5.3-flash",
-        "variant": "high",
-        "skills": ["vitest", "pnpm", "vite", "tsdown"],
-        "mcps": ["codegraph", "searxng", "crawl4ai", "repo_memory"]
+        "variant": "high"
       }
     }
   },

@@ -93,14 +93,12 @@ prepare-dist: publish-spec-kit publish-commands publish-memory-bank publish-prom
 			cp -r config/opencode/oh-my-opencode/project/. ./dist/.ai-files/dotopencode/; \
 		fi; \
 	fi
-	# agents specific configs (Antigravity / .agents/)
-	# Default native agent set from config/default/agents/, then
-	# overlay config/agents/* when present so Antigravity-specific overrides win.
-	@if [ -d "config/default/agents" ]; then \
-		mkdir -p ./dist/.ai-files/dotagents/agents && cp -r config/default/agents/. ./dist/.ai-files/dotagents/agents/; \
-	fi
-	@if [ -d "config/agents" ]; then \
-		mkdir -p ./dist/.ai-files/dotagents && cp -r config/agents/* ./dist/.ai-files/dotagents/; \
+	# Default-activated agents: own top-level agents/*.md staged into dotagents/agents.
+	# Linked by default into .claude/, .kilo/ and .agents/ — NOT .opencode, which gets
+	# its OMO agent roster from oh-my-opencode itself. Vendored ag-kit/ agents remain
+	# opt-in via 'ai-files agent enable <name>'.
+	@if [ -d "agents" ]; then \
+		mkdir -p ./dist/.ai-files/dotagents/agents && cp agents/*.md ./dist/.ai-files/dotagents/agents/; \
 	fi
 	@if [ -d "rules" ]; then \
 		cp -r rules ./dist/.ai-files/; \
@@ -382,13 +380,15 @@ create-symlinks:
 			done \
 		' sh {} +; \
 	fi
-	# Link native agents from dist/.ai-files/dotagents/agents/ to dist/.agents/agents/
-	# (distinct from opt-in warehouse dist/.ai-files/agents/, which stays unlinked)
+	# Default-activate own agents (staged in dotagents/agents by prepare-dist) into
+	# .claude/, .kilo/ and .agents/ — .opencode excluded (OMO ships its own copies).
 	@if [ -d "dist/.ai-files/dotagents/agents" ]; then \
-		find dist/.ai-files/dotagents/agents -mindepth 1 -maxdepth 1 -exec sh -c '\
+		find dist/.ai-files/dotagents/agents -mindepth 1 -maxdepth 1 -name '*.md' -exec sh -c '\
 			for f do \
 				base=$$(basename "$$f"); \
-				ln -sfr "$$f" "dist/.agents/agents/$$base"; \
+				for d in dist/.claude/agents dist/.kilo/agents dist/.agents/agents; do \
+					ln -sfr "$$f" "$$d/$$base"; \
+				done \
 			done \
 		' sh {} +; \
 	fi
