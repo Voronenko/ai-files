@@ -592,6 +592,7 @@ install-graphify:
 	# remaining graphifyy[all] language parsers — without these .sql/.dm/.p/.ml/.lisp
 	# files are silently dropped from the graph (see tree_sitter_sql warning #1745)
 	pipx inject graphifyy tree-sitter-sql tree-sitter-dm tree-sitter-pascal tree-sitter-ocaml tree-sitter-commonlisp
+	@$(MAKE) --no-print-directory check-mcp SERVER=graphify
 
 ## setup-tools — one-command provisioning for the two external servers the
 ## setup flow depends on:
@@ -696,20 +697,47 @@ install-codegraph:
 		--strip-components=1; \
 	ln -sfn ".codegraph/bin/codegraph" "./bin/codegraph"; \
 	echo "Installed CodeGraph $$version ($$target)"; \
-	echo "Executable: ./bin/codegraph"
+	echo "Executable: ./bin/codegraph"; \
+	$(MAKE) --no-print-directory check-mcp SERVER=codegraph
+
+## Node versions used by npm-CLI install targets + _install-node-wrapper.
+## BMD_NODE — engine floor for bmad-method/openspec (their dep skills@1.x needs node >= 22.20.0).
+## DEF_NODE — parsed from nvm's default alias file (same data `nvm alias default`
+##   prints; nvm is a shell function, not an executable, so we read the file).
+##   Handles "22.14" and "v22.14.0" forms; lts/* and "node" fall back to the pin.
+##   Override: make DEF_NODE=vX.Y.Z (or NVM_DIR=...).
+BMD_NODE ?= v22.20.0
+NVM_DIR ?= $(HOME)/.nvm
+DEF_NODE ?= $(shell v="$$(cat $(NVM_DIR)/alias/default 2>/dev/null || true)"; \
+	if [ -n "$$v" ]; then ls "$(NVM_DIR)/versions/node/" 2>/dev/null | sort -V | grep "^v$${v#v}" | tail -n1 || echo v22.14.0; \
+	else echo "v22.14.0"; fi)
+
+# Instantiate bin/wrappers/_node-tool.template for TOOL=<cli> NODE=<vX.Y.Z> and
+# symlink it into ~/.local/bin (install-cli-obsidian pattern). Idempotent.
+_install-node-wrapper:
+	@test -f bin/wrappers/_node-tool.template || { echo "template missing" >&2; exit 1; }
+	@mkdir -p bin/wrappers "$(HOME)/.local/bin"
+	@sed -e 's|@@TOOL@@|$(TOOL)|g' -e 's|@@NODE_BIN@@|$(HOME)/.nvm/versions/node/$(NODE)/bin|g' \
+		bin/wrappers/_node-tool.template > bin/wrappers/$(TOOL)
+	@chmod +x bin/wrappers/$(TOOL)
+	@ln -sf "$(CURDIR)/bin/wrappers/$(TOOL)" "$(HOME)/.local/bin/$(TOOL)"
+	@echo "✅ wrapper: $(HOME)/.local/bin/$(TOOL) → node $(NODE)"
 
 install-spec-bmad:
-	npm install -g bmad-method
+	"$(HOME)/.nvm/versions/node/$(BMD_NODE)/bin/npm" install -g bmad-method
+	@$(MAKE) --no-print-directory _install-node-wrapper TOOL=bmad-method NODE=$(BMD_NODE)
 install-spec-bmad-local:
 	npx bmad-method install
 install-spec-kit:
-	pipx install git+https://github.com/github/spec-kit.git#egg=specify-cli
+	pipx upgrade specify-cli || pipx install git+https://github.com/github/spec-kit.git#egg=specify-cli
 install-spec-openspec:
-	npm install -g @fission-ai/openspec@latest
+	"$(HOME)/.nvm/versions/node/$(BMD_NODE)/bin/npm" install -g @fission-ai/openspec@latest
+	@$(MAKE) --no-print-directory _install-node-wrapper TOOL=openspec NODE=$(BMD_NODE)
 install-spec-openspec-local:
 	npx @fission-ai/openspec install
 install-mermaid-cli:
-	npm install -g @mermaid-js/mermaid-cli
+	"$(HOME)/.nvm/versions/node/$(DEF_NODE)/bin/npm" install -g @mermaid-js/mermaid-cli
+	@$(MAKE) --no-print-directory _install-node-wrapper TOOL=mmdc NODE=$(DEF_NODE)
 
 # @BIN="$(HOME)/dotfiles/bin/claude"; \
 
@@ -751,12 +779,13 @@ install-cli-claude-code:
 	echo "✅ Claude installed at $$BIN"
 
 install-cli-aider:
-	pipx install aider-chat[all] --python $(shell which python)
+	pipx upgrade aider-chat || pipx install aider-chat[all] --python $(shell which python)
 	pipx inject aider-chat google-generativeai
 	echo "Use cli command aider"
 	echo "Refer: obsidian://open?vault=KB&file=pages%2FDEVELOPMENT%2FAI-WORKPLACE%2Fai-workpace-aider"
 install-cli-taskmaster:
-	npm install -g task-master-ai
+	"$(HOME)/.nvm/versions/node/$(DEF_NODE)/bin/npm" install -g task-master-ai
+	@$(MAKE) --no-print-directory _install-node-wrapper TOOL=task-master NODE=$(DEF_NODE)
 	echo "Use task-master init on a new project"
 
 # LEGACY 1.x — APT package (superseded by portable 2.0 tar.gz). Kept for reference.
@@ -979,8 +1008,8 @@ uninstall-antigravity-ide:
 
 install-ai-goose-cli:
 	@set -e; \
-        LATEST_TAG="$$(curl -fsSL https://api.github.com/repos/block/goose/releases/latest \
-                | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p')"; \
+        LATEST_TAG="$$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+                "https://github.com/block/goose/releases/latest" | sed -n 's#.*/releases/tag/##p')"; \
         echo "Latest goose release: $$LATEST_TAG"; \
         echo "Downloading installer..."; \
         curl -fsSL \
@@ -994,29 +1023,34 @@ install-ai-goose-cli:
 install-aider-desk:
 	@set -e; \
 	echo "Detecting latest aider-desk release..."; \
-	RELEASE_JSON="$$(curl -fsSL https://api.github.com/repos/hotovo/aider-desk/releases/latest)"; \
-	TAG="$$(echo "$$RELEASE_JSON" | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p')"; \
-	APPIMAGE_URL="$$(echo "$$RELEASE_JSON" \
-		| sed -n 's/.*"browser_download_url":[[:space:]]*"\([^"]*x86_64\.AppImage\)".*/\1/p')"; \
+	TAG="$$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+		"https://github.com/hotovo/aider-desk/releases/latest" | sed -n 's#.*/releases/tag/##p')"; \
+	APPIMAGE_URL="https://github.com$$(curl -fsSL "https://github.com/hotovo/aider-desk/releases/expanded_assets/$$TAG" \
+		| grep -oE 'href="[^"]*x86_64\.AppImage"' | head -n1 | sed 's/^href="//; s/"$$//')"; \
 	if [ -z "$$APPIMAGE_URL" ]; then \
 		echo "ERROR: x86_64 AppImage not found for $$TAG"; \
 		exit 1; \
 	fi; \
-	mkdir -p "$$HOME/Applications"; \
-	DEST="$$HOME/Applications/$$(basename $$APPIMAGE_URL)"; \
+	BIN_DIR="$(CURDIR)/bin"; mkdir -p "$$BIN_DIR"; \
 	echo "Latest version: $$TAG"; \
+	rm -f "$$BIN_DIR"/aider-desk-*-x86_64.AppImage; \
+	DEST="$$BIN_DIR/$$(basename $$APPIMAGE_URL)"; \
 	echo "Downloading to $$DEST"; \
 	curl -fsSL "$$APPIMAGE_URL" -o "$$DEST"; \
 	chmod +x "$$DEST"; \
-	echo "aider-desk installed successfully"
+	ln -sfn "$$(basename "$$DEST")" "$$BIN_DIR/aider-desk.AppImage"; \
+	if ls "$$HOME/Applications"/aider-desk*.AppImage >/dev/null 2>&1; then \
+		echo "   Note: old copy still in ~/Applications — remove manually if unused"; \
+	fi; \
+	echo "aider-desk installed successfully to $$DEST"
 
 install-desktop-ai-goose:
 	@set -e; \
         echo "Detecting latest goose desktop release..."; \
-        RELEASE_JSON="$$(curl -fsSL https://api.github.com/repos/block/goose/releases/latest)"; \
-        TAG="$$(echo "$$RELEASE_JSON" | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p')"; \
-        DEB_URL="$$(echo "$$RELEASE_JSON" \
-                | sed -n 's/.*"browser_download_url":[[:space:]]*"\([^"]*goose_[^"]*_amd64\.deb\)".*/\1/p')"; \
+        TAG="$$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+                "https://github.com/block/goose/releases/latest" | sed -n 's#.*/releases/tag/##p')"; \
+        DEB_URL="https://github.com$$(curl -fsSL "https://github.com/block/goose/releases/expanded_assets/$$TAG" \
+                | grep -oE 'href="[^"]*goose_[^"]*_amd64\.deb"' | head -n1 | sed 's/^href="//; s/"$$//')"; \
         if [ -z "$$DEB_URL" ]; then \
                 echo "ERROR: amd64 .deb not found for $$TAG"; \
                 exit 1; \
@@ -1031,13 +1065,17 @@ install-desktop-ai-goose:
 
 install-opencode-desktop:
 	@set -e; \
-	APPIMAGE_URL="https://opencode.ai/download/linux-x64-appimage"; \
-	mkdir -p "$$HOME/Applications"; \
-	DEST="$$HOME/Applications/opencode-desktop.AppImage"; \
+	case "$$(uname -m)" in x86_64|amd64) A=linux-x86_64;; aarch64|arm64) A=linux-arm64;; *) echo "Unsupported arch: $$(uname -m)" >&2; exit 1;; esac; \
+	APPIMAGE_URL="https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-$$A.AppImage"; \
+	BIN_DIR="$(CURDIR)/bin"; mkdir -p "$$BIN_DIR"; \
+	DEST="$$BIN_DIR/opencode-desktop.AppImage"; \
 	echo "Downloading to $$DEST"; \
 	curl -fsSL "$$APPIMAGE_URL" -o "$$DEST"; \
 	chmod +x "$$DEST";\
-	echo "opencode-desktop installed successfully"
+	if [ -f "$$HOME/Applications/opencode-desktop.AppImage" ]; then \
+		echo "   Note: old copy still in ~/Applications — remove manually if unused"; \
+	fi; \
+	echo "opencode-desktop installed successfully to $$DEST"
 
 # ── OpenCode v1 (legacy — GitHub-release distribution) → bin/opencode1 ───────
 # v1 is discontinued upstream, superseded by the npm-distributed v2 (→ bin/opencode).
@@ -1181,8 +1219,9 @@ install-cli-agent-browser:
 	if [ -n "$(AGENT_BROWSER_VERSION)" ]; then \
 		ver="$(AGENT_BROWSER_VERSION)"; ver="$${ver#v}"; \
 	else \
-		ver="$$(curl -fsSL https://api.github.com/repos/vercel-labs/agent-browser/releases/latest \
-			| sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | tr -d 'v')"; \
+		ver="$$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+			"https://github.com/vercel-labs/agent-browser/releases/latest" \
+			| sed -n 's#.*/releases/tag/##p' | tr -d 'v')"; \
 	fi; \
 	case "$$ver" in *[!0-9A-Za-z.-]*) echo "invalid agent-browser version: $$ver" >&2; exit 1;; esac; \
 	[ -n "$$ver" ] || { echo "ERROR: could not resolve agent-browser version" >&2; exit 1; }; \
@@ -1200,7 +1239,8 @@ install-cli-agent-browser:
 	if ! echo "$$PATH" | tr ':' '\n' | grep -qx "$$BIN_DIR"; then echo "Add to PATH: export PATH=\"$$BIN_DIR:\$$PATH\""; fi
 
 install-cli-commandcode:
-	npm install -g command-code
+	"$(HOME)/.nvm/versions/node/$(DEF_NODE)/bin/npm" install -g command-code
+	@$(MAKE) --no-print-directory _install-node-wrapper TOOL=commandcode NODE=$(DEF_NODE)
 
 install-grok-amd64:
 	@set -e; \
@@ -1222,8 +1262,8 @@ install-grok-amd64:
 
 install-rtk:
 	@set -euo pipefail; \
-	TAG="$$(curl -fsSL https://api.github.com/repos/rtk-ai/rtk/releases/latest \
-		| sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p')"; \
+	TAG="$$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+		"https://github.com/rtk-ai/rtk/releases/latest" | sed -n 's#.*/releases/tag/##p')"; \
 	echo "Latest rtk release: $$TAG"; \
 	BIN_DIR="$$HOME/ai-files/bin"; \
 	mkdir -p "$$BIN_DIR"; \
@@ -1397,8 +1437,8 @@ graphify-disable-purge: _graphify-require
 
 install-cli-reasonix:
 	@set -euo pipefail; \
-	TAG="$$(curl -fsSL https://api.github.com/repos/esengine/DeepSeek-Reasonix/releases/latest \
-		| sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p')"; \
+	TAG="$$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+		"https://github.com/esengine/DeepSeek-Reasonix/releases/latest" | sed -n 's#.*/releases/tag/##p')"; \
 	echo "Latest DeepSeek-Reasonix release: $$TAG"; \
 	BIN_DIR="$(CURDIR)/bin"; \
 	mkdir -p "$$BIN_DIR"; \
@@ -1476,17 +1516,22 @@ config-opencode:
 	for name in oh-my-opencode-slim.jsonc oh-my-opencode-slim; do link_one "$$name" "$$OMO_SRC"; done
 
 install-gemini-cli:
-	npm install -g @google/gemini-cli
+	"$(HOME)/.nvm/versions/node/$(DEF_NODE)/bin/npm" install -g @google/gemini-cli
+	@$(MAKE) --no-print-directory _install-node-wrapper TOOL=gemini NODE=$(DEF_NODE)
 
 install-mcp-memory-service:
 	pipx upgrade mcp-memory-service || pipx install mcp-memory-service
 	pipx inject mcp-memory-service onnxruntime
+	@$(MAKE) --no-print-directory check-mcp SERVER=repo-memory
 
 install-mcp-ssh-manager:
-	npm install -g mcp-ssh-manager
+	"$(HOME)/.nvm/versions/node/$(DEF_NODE)/bin/npm" install -g mcp-ssh-manager
+	@$(MAKE) --no-print-directory _install-node-wrapper TOOL=mcp-ssh-manager NODE=$(DEF_NODE)
+	@$(MAKE) --no-print-directory check-mcp SERVER=ssh-manager
 
 install-mcp-jira:
-	pipx install "mcp-atlassian[wpad]"
+	pipx upgrade mcp-atlassian || pipx install "mcp-atlassian[wpad]"
+	@$(MAKE) --no-print-directory check-mcp CMD="mcp-atlassian"
 
 install-cli-obsidian:
 	@set -e; \
@@ -1526,6 +1571,24 @@ install-cli-to-local-bin:
 	fi; \
 	ln -s "$$SRC" "$$DST"; \
 	echo "✅ Created symlink: $$DST -> $$SRC"
+
+## check-versions — report installed vs latest for every tool provisioned
+## by install-* targets (CLIs, MCP servers, console tools, desktop apps).
+## Network report only — never installs anything; exit 0 unless the script itself fails.
+## ARGS=--upgrade also prints a copy-paste list of upgrade commands after the table.
+check-versions:
+	@python3 bin/ai-files-versions $(ARGS)
+
+## update-versions — check-versions + copy-paste upgrade command list (= --upgrade)
+update-versions:
+	@python3 bin/ai-files-versions --upgrade
+
+## check-mcp — lightweight MCP validation: spawn each .mcp.json server, send
+## JSON-RPC initialize, expect a valid response. Args: SERVER=<name> (one
+## registered server), CMD='<command>' (ad-hoc, e.g. unregistered jira server).
+## Exit 1 if any checked server fails → safe as a post-install gate.
+check-mcp:
+	@python3 bin/ai-files-mcp-check $(if $(SERVER),SERVER=$(SERVER),) $(if $(CMD),CMD="$(CMD)",)
 
 ## Release management
 
@@ -1605,18 +1668,14 @@ install-cli-prime-agent:
 	PRIME_AGENT_BOOTSTRAP_TOOLS_ON_INSTALL=1 \
 	PRIME_AGENT_BOOTSTRAP_KERNEL_ON_INSTALL=1 \
 	PRIME_AGENT_INSTALL_UV=0 \
-	npm install -g --no-fund --no-audit --loglevel=error --progress=false "$$tmp_dir/$$tarball"; \
+	"$(HOME)/.nvm/versions/node/$(DEF_NODE)/bin/npm" install -g --no-fund --no-audit --loglevel=error --progress=false "$$tmp_dir/$$tarball"; \
+	$(MAKE) --no-print-directory _install-node-wrapper TOOL=prime-agent NODE=$(DEF_NODE); \
 	echo "Prime Agent installed: $$(command -v "$${PRIME_AGENT_CMD}" || true)"
 
 install-cli-pi-agent:
 	@set -eu; \
 	MAKEFILE_DIR="$$(cd "$$(dirname "$$(realpath "$(lastword $(MAKEFILE_LIST))")")" && pwd)"; \
 	INSTALL_DIR="$$MAKEFILE_DIR/bin"; \
-	if command -v pi >/dev/null 2>&1; then \
-		echo "pi already installed: $$(command -v pi)"; \
-		pi --version || true; \
-		exit 0; \
-	fi; \
 	OS="$$(uname -s | tr '[:upper:]' '[:lower:]')"; \
 	ARCH="$$(uname -m)"; \
 	case "$$OS/$$ARCH" in \
@@ -1626,6 +1685,8 @@ install-cli-pi-agent:
 		linux/aarch64) ASSET="pi-linux-arm64.tar.gz" ;; \
 		*) ASSET="" ;; \
 	esac; \
+	TAG="$$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+		"https://github.com/badlogic/pi-mono/releases/latest" | sed -n 's#.*/releases/tag/##p')"; \
 	if [ -n "$$ASSET" ] && command -v curl >/dev/null 2>&1; then \
 		echo "Installing Pi binary ($$ASSET)..."; \
 		TMP="$$(mktemp -d)"; \
@@ -1646,7 +1707,8 @@ install-cli-pi-agent:
 					cp -a "$$wasm" "$$INSTALL_DIR/"; \
 				fi; \
 			done; \
-			echo "Installed: $$INSTALL_DIR/pi"; \
+			printf '%s\n' "$$TAG" > "$$INSTALL_DIR/.pi-version"; \
+			echo "Installed: $$INSTALL_DIR/pi ($$TAG)"; \
 			exit 0; \
 		fi; \
 		echo "Binary unavailable, falling back to official installer..."; \
@@ -1666,7 +1728,7 @@ install-console-ast-grep:
 	@set -euo pipefail; \
 	MAKEFILE_DIR="$$(cd "$$(dirname "$$(realpath "$(lastword $(MAKEFILE_LIST))")")" && pwd)"; \
 	BIN_DIR="$$MAKEFILE_DIR/bin"; mkdir -p "$$BIN_DIR"; \
-	LATEST_VERSION=$$(curl -s "https://api.github.com/repos/ast-grep/ast-grep/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/'); \
+	LATEST_VERSION=$$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/ast-grep/ast-grep/releases/latest" | sed -n 's#.*/releases/tag/##p'); \
 	echo "Downloading ast-grep version $$LATEST_VERSION..."; \
 	mkdir -p /tmp/ast-grep; \
 	curl -sLo /tmp/ast-grep/ast-grep.zip "https://github.com/ast-grep/ast-grep/releases/download/$$LATEST_VERSION/app-x86_64-unknown-linux-gnu.zip"; \
@@ -1681,7 +1743,7 @@ install-console-ripgrep:
 	@set -euo pipefail; \
 	MAKEFILE_DIR="$$(cd "$$(dirname "$$(realpath "$(lastword $(MAKEFILE_LIST))")")" && pwd)"; \
 	BIN_DIR="$$MAKEFILE_DIR/bin"; mkdir -p "$$BIN_DIR"; \
-	LATEST_VERSION=$$(curl -s "https://api.github.com/repos/BurntSushi/ripgrep/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/'); \
+	LATEST_VERSION=$$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/BurntSushi/ripgrep/releases/latest" | sed -n 's#.*/releases/tag/##p'); \
 	echo "Downloading ripgrep version $$LATEST_VERSION..."; \
 	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT INT TERM; \
 	curl -fsSL "https://github.com/BurntSushi/ripgrep/releases/download/$$LATEST_VERSION/ripgrep-$$LATEST_VERSION-x86_64-unknown-linux-musl.tar.gz" -o "$$tmp/rg.tar.gz"; \
@@ -1695,7 +1757,7 @@ install-console-tgrep:
 	@set -euo pipefail; \
 	MAKEFILE_DIR="$$(cd "$$(dirname "$$(realpath "$(lastword $(MAKEFILE_LIST))")")" && pwd)"; \
 	BIN_DIR="$$MAKEFILE_DIR/bin"; mkdir -p "$$BIN_DIR"; \
-	LATEST_VERSION=$$(curl -s "https://api.github.com/repos/microsoft/tgrep/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/'); \
+	LATEST_VERSION=$$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/microsoft/tgrep/releases/latest" | sed -n 's#.*/releases/tag/##p'); \
 	echo "Downloading tgrep version $$LATEST_VERSION..."; \
 	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT INT TERM; \
 	curl -fsSL "https://github.com/microsoft/tgrep/releases/download/$$LATEST_VERSION/tgrep-$$LATEST_VERSION-x86_64-unknown-linux-musl.tar.gz" -o "$$tmp/tg.tar.gz"; \

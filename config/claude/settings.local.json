@@ -4,11 +4,13 @@
       "Bash(python3:*)",
       "Bash(terraform validate:*)",
       "Bash(terraform fmt:*)",
-      "Edit(./ai-files/sessions/**)",
+      "Edit(.ai-files/sessions/**)",
       "Bash(grep *)",
       "Bash(xargs ls *)",
       "Bash(.specify/scripts/bash/*:*)",
       "WebSearch",
+      "Agent",
+      "SendMessage",
       "Bash(pyenv versions *)",
       "Bash(pyenv local *)",
       "Bash(poetry show *)",
@@ -27,7 +29,8 @@
       "mcp__ssh-manager__ssh_process_manager",
       "mcp__ssh-manager__ssh_monitor",
       "mcp__ssh-manager__ssh_tail",
-      "mcp__ssh-manager__ssh_alert_setup"
+      "mcp__ssh-manager__ssh_alert_setup",
+      "mcp__repo-memory"
     ],
     "deny": [],
     "ask": []

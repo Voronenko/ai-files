@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""check-mcp — lightweight "does this build still speak MCP" validation.
+
+Spawns each MCP server, sends a JSON-RPC `initialize` request over stdio,
+and expects a valid MCP response (serverInfo or a JSON-RPC error). No
+protocol session, no tool calls — just enough to prove MCP-ness.
+
+Sources of truth, in order:
+  * no args          → every stdio server registered in .mcp.json
+  * SERVER=<name>    → that registered server only
+  * CMD='<command>'  → ad-hoc command line (unregistered servers, e.g. jira)
+
+Exit 0 = all checked servers PASS, 1 = any FAIL / not found.
+
+Usage: make check-mcp [SERVER=repo-memory] [CMD='mcp-atlassian']
+"""
+import json
+import os
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MCP_JSON = os.path.join(ROOT, ".mcp.json")
+TIMEOUT = 15
+INIT_REQUEST = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-03-26",
+        "capabilities": {},
+        "clientInfo": {"name": "ai-files-mcp-check", "version": "1"},
+    },
+}
+
+
+def registered_servers():
+    try:
+        with open(MCP_JSON, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except FileNotFoundError:
+        print("no .mcp.json at %s" % MCP_JSON, file=sys.stderr)
+        return {}
+    return cfg.get("mcpServers", {})
+
+
+def targets(argv):
+    """Resolve (name, command_list, env) triples from CLI args."""
+    names = [a for a in argv if not a.startswith(("SERVER=", "CMD="))]
+    for a in argv:
+        if a.startswith("SERVER="):
+            names.append(a[7:])
+    if names:
+        reg = registered_servers()
+        out = []
+        for n in names:
+            if n in reg:
+                out.append((n, reg[n]))
+            else:
+                print("SKIP  %-14s not registered in .mcp.json" % n)
+        return out
+    for a in argv:
+        if a.startswith("CMD="):
+            return [("adhoc", {"command": a[4:], "args": [], "env": {}})]
+    return sorted(registered_servers().items())
+
+
+def read_jsonrpc_line(p, deadline):
+    """Read the next JSON-RPC line from stdout, skipping noise; None on timeout/EOF."""
+    while time.time() < deadline:
+        r, _, _ = select.select([p.stdout], [], [], max(0, deadline - time.time()))
+        if not r:
+            return None
+        line = p.stdout.readline()
+        if not line:
+            return None
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            return json.loads(line)
+        except ValueError:
+            continue
+    return None
+
+
+def check(name, cfg):
+    cmd = [cfg["command"]] + list(cfg.get("args", []))
+    if not shutil.which(cfg["command"]):
+        return "FAIL", "command not found: %s" % cfg["command"]
+    env = os.environ.copy()
+    for k, v in (cfg.get("env") or {}).items():
+        env[str(k)] = os.path.expandvars(str(v))
+    req = json.dumps(INIT_REQUEST) + "\n"
+    try:
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, env=env, text=True,
+                             start_new_session=True)
+    except OSError as e:
+        return "FAIL", "spawn: %s" % e
+    detail = ""
+    try:
+        p.stdin.write(req)
+        p.stdin.flush()
+        deadline = time.time() + TIMEOUT
+        resp = read_jsonrpc_line(p, deadline)
+        if resp is None:
+            raise ValueError("no response within %ss" % TIMEOUT)
+        if resp.get("jsonrpc") != "2.0":
+            raise ValueError("not JSON-RPC 2.0")
+        si = (resp.get("result") or {}).get("serverInfo")
+        if si:
+            detail = "%s %s" % (si.get("name", "?"), si.get("version", "?"))
+        elif resp.get("error"):
+            # a JSON-RPC error still proves MCP-ness (e.g. missing creds)
+            detail = "init error: %s" % resp["error"].get("message", "?")[:60]
+        else:
+            raise ValueError("no serverInfo/error in initialize response")
+        # stage 2: prove it actually serves its toolset
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}) + "\n")
+        p.stdin.flush()
+        resp2 = read_jsonrpc_line(p, deadline)
+        if resp2 is None or resp2.get("id") != 2:
+            raise ValueError("no tools/list response")
+        if resp2.get("error"):
+            raise ValueError("tools/list error: %s" % resp2["error"].get("message", "?")[:60])
+        tools = (resp2.get("result") or {}).get("tools")
+        if tools is None:
+            raise ValueError("tools/list: missing result.tools")
+        names = ", ".join(t.get("name", "?") for t in tools[:4])
+        more = " …+%d more" % (len(tools) - 4) if len(tools) > 4 else ""
+        detail += " — %d tools%s%s" % (len(tools), ":" if tools else "", " " + names + more if tools else "")
+        verdict = "PASS"
+    except Exception as e:
+        verdict, detail = "FAIL", str(e)[:100]
+    finally:
+        try:
+            p.stdin.close()
+        except Exception:
+            pass
+        try:
+            os.killpg(p.pid, signal.SIGTERM)
+        except Exception:
+            p.terminate()
+        p.wait(timeout=5)
+    return verdict, detail
+
+
+def main():
+    rows = []
+    for name, cfg in targets(sys.argv[1:]):
+        if cfg.get("type") in ("http", "sse", "ws"):
+            print("SKIP  %-14s remote server (%s)" % (name, cfg.get("type")))
+            continue
+        verdict, detail = check(name, cfg)
+        print("%-5s %-14s %s" % (verdict, name, detail))
+        rows.append(verdict)
+    fails = rows.count("FAIL")
+    print("\n%d checked: %d pass, %d fail" % (len(rows), rows.count("PASS"), fails))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
