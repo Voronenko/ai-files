@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Anonymized MCP wrapper: Slack workspace via slack-mcp-server (stealth mode).
+# Upstream tool: https://github.com/korotovsky/slack-mcp-server
+# Installation of the binary and token acquisition are documented in ./README.md.
+#
+# Usage:
+#   ./slack-mcp-server          run the MCP stdio server (launched by an agent client)
+#   ./slack-mcp-server setup    self-register in the current repo's agent configs
+#
+# The wrapper loads tokens from the pass store at server start — nothing
+# sensitive is written to agent config files. Adapt the pass entry paths to
+# your organization. Copy+rename this file per workspace
+# (e.g. company-slack-mcp-server) to serve several Slack workspaces.
+
+# node CLIs installed under nvm: load nvm so `slack-mcp-server` resolves
+export NVM_DIR=~/.nvm
+[[ -s "$NVM_DIR/nvm.sh" ]] && source "$NVM_DIR/nvm.sh"
+
+# xoxc = browser session token, xoxd = browser cookie "d"
+# (how to obtain both: see ./README.md "Token acquisition")
+SLACK_MCP_XOXC_TOKEN=$(pass show psst/your-org/slack/xoxc_token 2>/dev/null || true)
+SLACK_MCP_XOXD_TOKEN=$(pass show psst/your-org/slack/xoxd_token 2>/dev/null || true)
+export SLACK_MCP_XOXC_TOKEN SLACK_MCP_XOXD_TOKEN
+
+DEFAULT_NODEJS_BIN="${DEFAULT_NODEJS_BIN:-$HOME/.nvm/versions/node/v22.14.0/bin}"
+TOOL_COMMAND="slack-mcp-server"
+
+export DEFAULT_NODEJS_BIN
+
+# --- setup action (identical block ships in mcp-servers/examples/mcp-server-wrapper.example; keep in sync) ---
+setup() {
+    local self cmd server root
+    self="$(readlink -f "$0")"
+    # MCP server name: drop -mcp-server suffix and .example/.sh extension
+    # (puls-jira-mcp-server -> puls-jira, mcp-server-wrapper.example -> mcp-server-wrapper)
+    server="$(basename "$self" | sed -E 's/-mcp-server$//; s/\.(example|sh)$//')"
+    # Register by bare file name when this wrapper is on PATH (and that
+    # entry resolves to this script), absolute path otherwise.
+    if [[ "$(command -v "$(basename "$self")" 2>/dev/null | xargs -r readlink -f)" == "$self" ]]; then
+        cmd="$(basename "$self")"
+    else
+        cmd="$self"
+    fi
+    root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    root="${root:-$PWD}"
+
+    if [[ -d "$root/.ai-files" ]] && command -v ai-files >/dev/null 2>&1; then
+        ai-files mcp add --transport stdio "$server" "$cmd"
+        echo "Registered '$server' in $root (verify with: ai-files mcp list)."
+    else
+        echo "No .ai-files folder in '$root' — register '$server' by adding:"
+        echo
+        echo ".mcp.json (Claude Code / Kilo):"
+        printf '{ "mcpServers": { "%s": { "type": "stdio", "command": "%s", "args": [] } } }\n\n' "$server" "$cmd"
+        echo "opencode.json (opencode):"
+        printf '{ "mcp": { "%s": { "type": "local", "command": ["%s"], "enabled": true } } }\n\n' "$server" "$cmd"
+        echo "zcode.json (zcode):"
+        printf '{ "mcp": { "servers": { "%s": { "type": "stdio", "command": "%s", "args": [], "enabled": true } } } }\n' "$server" "$cmd"
+    fi
+}
+
+if [[ "${1:-}" == "setup" ]]; then
+    setup
+    exit 0
+fi
+
+resolve_path() {
+  if command -v realpath >/dev/null 2>&1; then
+    realpath "$1"
+  else
+    readlink -f "$1"
+  fi
+}
+
+SELF="$(resolve_path "$0")"
+
+# Try PATH first
+if REAL_BIN="$(command -v "$TOOL_COMMAND" 2>/dev/null)"; then
+  REAL_BIN="$(resolve_path "$REAL_BIN")"
+
+  # Avoid recursive self-exec
+  if [[ "$REAL_BIN" != "$SELF" ]]; then
+    exec "$REAL_BIN" "$@"
+  fi
+fi
+
+# Fallback: nvm-managed node global install
+TOOL_BIN="$DEFAULT_NODEJS_BIN/$TOOL_COMMAND"
+
+if [[ -x "$TOOL_BIN" ]]; then
+  exec "$TOOL_BIN" "$@"
+fi
+
+echo "$TOOL_COMMAND not found in PATH or fallback location" >&2
+echo "Install it with: npm install -g $TOOL_COMMAND  (see ./README.md)" >&2
+exit 1

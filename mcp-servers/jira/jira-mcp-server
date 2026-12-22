@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# MCP wrapper: Atlassian (Jira + Confluence) via mcp-atlassian.
+# Upstream tool: https://github.com/sooperset/mcp-atlassian
+# Installation of the binary is documented in ./README.md.
+#
+# Usage:
+#   ./jira-mcp-server          run the MCP stdio server (launched by an agent client)
+#   ./jira-mcp-server setup    self-register in the current repo's agent configs
+#
+# The wrapper loads secrets from the pass store at server start — nothing
+# sensitive is written to agent config files. Adapt the pass entry paths and
+# the *_URL / *_USERNAME placeholders to your organization. Copy+rename this
+# file per org (e.g. acme-jira-mcp-server) to serve several Atlassian clouds.
+
+TOOL_COMMAND="mcp-atlassian"
+
+DEFAULT_PIPX_BIN="${DEFAULT_PIPX_BIN:-$HOME/.local/bin}"
+
+# Atlassian configuration (placeholders — edit these)
+export JIRA_URL="https://your-org.atlassian.net"
+export JIRA_USERNAME="you@your-org.com"
+
+export CONFLUENCE_URL="https://your-org.atlassian.net/wiki"
+export CONFLUENCE_USERNAME="you@your-org.com"
+
+# Password Store entries (placeholders — create with `pass insert`)
+JIRA_TOKEN_ENTRY="psst/your-org/jira/api_token"
+CONFLUENCE_TOKEN_ENTRY="psst/your-org/jira/api_token"
+
+# Load optional secrets independently (missing pass entries are not fatal:
+# mcp-atlassian will simply lack access to the corresponding product)
+load_pass_secret() {
+    local variable="$1"
+    local entry="$2"
+    local secret
+
+    unset "$variable"
+
+    if command -v pass >/dev/null 2>&1 &&
+       secret="$(pass show "$entry" 2>/dev/null)" &&
+       [[ -n "$secret" ]]; then
+        export "$variable=$secret"
+    fi
+}
+
+load_pass_secret JIRA_API_TOKEN "$JIRA_TOKEN_ENTRY"
+load_pass_secret CONFLUENCE_API_TOKEN "$CONFLUENCE_TOKEN_ENTRY"
+
+# --- setup action (identical block ships in mcp-servers/examples/mcp-server-wrapper.example; keep in sync) ---
+setup() {
+    local self cmd server root
+    self="$(readlink -f "$0")"
+    # MCP server name: drop -mcp-server suffix and .example/.sh extension
+    # (puls-jira-mcp-server -> puls-jira, mcp-server-wrapper.example -> mcp-server-wrapper)
+    server="$(basename "$self" | sed -E 's/-mcp-server$//; s/\.(example|sh)$//')"
+    # Register by bare file name when this wrapper is on PATH (and that
+    # entry resolves to this script), absolute path otherwise.
+    if [[ "$(command -v "$(basename "$self")" 2>/dev/null | xargs -r readlink -f)" == "$self" ]]; then
+        cmd="$(basename "$self")"
+    else
+        cmd="$self"
+    fi
+    root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    root="${root:-$PWD}"
+
+    if [[ -d "$root/.ai-files" ]] && command -v ai-files >/dev/null 2>&1; then
+        ai-files mcp add --transport stdio "$server" "$cmd"
+        echo "Registered '$server' in $root (verify with: ai-files mcp list)."
+    else
+        echo "No .ai-files folder in '$root' — register '$server' by adding:"
+        echo
+        echo ".mcp.json (Claude Code / Kilo):"
+        printf '{ "mcpServers": { "%s": { "type": "stdio", "command": "%s", "args": [] } } }\n\n' "$server" "$cmd"
+        echo "opencode.json (opencode):"
+        printf '{ "mcp": { "%s": { "type": "local", "command": ["%s"], "enabled": true } } }\n\n' "$server" "$cmd"
+        echo "zcode.json (zcode):"
+        printf '{ "mcp": { "servers": { "%s": { "type": "stdio", "command": "%s", "args": [], "enabled": true } } } }\n' "$server" "$cmd"
+    fi
+}
+
+if [[ "${1:-}" == "setup" ]]; then
+    setup
+    exit 0
+fi
+
+resolve_path() {
+    if command -v realpath >/dev/null 2>&1; then
+        realpath "$1"
+    else
+        readlink -f "$1"
+    fi
+}
+
+SELF="$(resolve_path "$0")"
+
+# Try PATH first
+if REAL_BIN="$(command -v "$TOOL_COMMAND" 2>/dev/null)"; then
+    REAL_BIN="$(resolve_path "$REAL_BIN")"
+
+    # Avoid recursive self-exec
+    if [[ "$REAL_BIN" != "$SELF" ]]; then
+        exec "$REAL_BIN" "$@"
+    fi
+fi
+
+# pipx fallback
+TOOL_BIN="$DEFAULT_PIPX_BIN/$TOOL_COMMAND"
+
+if [[ -x "$TOOL_BIN" ]]; then
+    exec "$TOOL_BIN" "$@"
+fi
+
+echo "$TOOL_COMMAND not found in PATH or fallback location" >&2
+echo "Install it with: pipx install $TOOL_COMMAND  (see ./README.md)" >&2
+exit 1

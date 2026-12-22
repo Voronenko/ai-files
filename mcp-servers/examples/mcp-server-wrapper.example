@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Boilerplate: MCP service wrapper (stdio transport).
+# Copy this file, rename it <name>-mcp-server, edit TOOL_COMMAND and the
+# environment section. The wrapper provides the necessary environment
+# (secrets from the pass store, interpreter setup) and execs the real
+# server — secrets therefore never appear in agent config files.
+#
+# Usage:
+#   <wrapper>          run the MCP stdio server (launched by an agent client)
+#   <wrapper> setup    self-register in the current repo's agent configs:
+#                       .ai-files present -> ai-files mcp add (writes
+#                                           .mcp.json + opencode.json + zcode.json)
+#                       no .ai-files      -> print copy-paste snippets
+
+# The real MCP server binary this wrapper launches. The default here is the
+# bundled dummy-mcp-server.py next to this file (an MCPServer echo server;
+# pip install mcp)
+# — install it on PATH or rely on the fallback exec at the bottom.
+TOOL_COMMAND="dummy-mcp-server"
+
+# --- setup action (identical block ships in the keyfiles wrappers; keep in sync) ---
+setup() {
+    local self cmd server root
+    self="$(readlink -f "$0")"
+    # MCP server name: drop -mcp-server suffix and .example/.sh extension
+    # (puls-jira-mcp-server -> puls-jira, mcp-server-wrapper.example -> mcp-server-wrapper)
+    server="$(basename "$self" | sed -E 's/-mcp-server$//; s/\.(example|sh)$//')"
+    # Register by bare file name when this wrapper is on PATH (and that
+    # entry resolves to this script), absolute path otherwise.
+    if [[ "$(command -v "$(basename "$self")" 2>/dev/null | xargs -r readlink -f)" == "$self" ]]; then
+        cmd="$(basename "$self")"
+    else
+        cmd="$self"
+    fi
+    root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    root="${root:-$PWD}"
+
+    if [[ -d "$root/.ai-files" ]] && command -v ai-files >/dev/null 2>&1; then
+        ai-files mcp add --transport stdio "$server" "$cmd"
+        echo "Registered '$server' in $root (verify with: ai-files mcp list)."
+    else
+        echo "No .ai-files folder in '$root' — register '$server' by adding:"
+        echo
+        echo ".mcp.json (Claude Code / Kilo):"
+        printf '{ "mcpServers": { "%s": { "type": "stdio", "command": "%s", "args": [] } } }\n\n' "$server" "$cmd"
+        echo "opencode.json (opencode):"
+        printf '{ "mcp": { "%s": { "type": "local", "command": ["%s"], "enabled": true } } }\n\n' "$server" "$cmd"
+        echo "zcode.json (zcode):"
+        printf '{ "mcp": { "servers": { "%s": { "type": "stdio", "command": "%s", "args": [], "enabled": true } } } }\n' "$server" "$cmd"
+    fi
+}
+
+if [[ "${1:-}" == "setup" ]]; then
+    setup
+    exit 0
+fi
+
+# --- necessary environment ------------------------------------------------
+# Secrets are loaded at server start from the pass store — never inline
+# them, and never let them leak into .mcp.json/opencode.json/zcode.json:
+#   export MY_API_TOKEN="$(pass show psst/org/service/api_token)"
+# Optional local interpreter/dir defaults (see the keyfiles wrappers):
+#   DEFAULT_PIPX_BIN="${DEFAULT_PIPX_BIN:-$HOME/.local/bin}"   # pipx tools
+#   DEFAULT_NODEJS_BIN="${DEFAULT_NODEJS_BIN:-$HOME/.nvm/versions/node/v22.14.0/bin}"
+#   export NVM_DIR=~/.nvm && source ~/.nvm/nvm.sh               # node tools
+
+resolve_path() {
+    if command -v realpath >/dev/null 2>&1; then
+        realpath "$1"
+    else
+        readlink -f "$1"
+    fi
+}
+
+SELF="$(resolve_path "$0")"
+
+# Try PATH first
+if REAL_BIN="$(command -v "$TOOL_COMMAND" 2>/dev/null)"; then
+    REAL_BIN="$(resolve_path "$REAL_BIN")"
+
+    # Avoid recursive self-exec
+    if [[ "$REAL_BIN" != "$SELF" ]]; then
+        exec "$REAL_BIN" "$@"
+    fi
+fi
+
+# Fallback: run the bundled dummy server directly (needs `pip install mcp`).
+# For a real wrapper, replace this with your tool's fallback location, e.g.:
+#   exec "$DEFAULT_PIPX_BIN/$TOOL_COMMAND" "$@"        # pipx
+#   exec "$DEFAULT_NODEJS_BIN/$TOOL_COMMAND" "$@"      # nvm-installed CLI
+SCRIPT_DIR="$(cd "$(dirname "$SELF")" && pwd)"
+exec python3 "${SCRIPT_DIR}/dummy-mcp-server.py" "$@"

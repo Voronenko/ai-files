@@ -32,6 +32,12 @@
     "deny": [],
     "ask": []
   },
+  "sandbox": {
+    "excludedCommands": [
+      "Bash(ai-files obsidian-add *)",
+      "Bash(obsidian-add *)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
         {
