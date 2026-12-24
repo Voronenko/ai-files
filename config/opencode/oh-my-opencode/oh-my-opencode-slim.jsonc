@@ -28,7 +28,7 @@
         "variant": "high"
       },
       "oracle": {
-        "model": "zai-coding-plan/glm-5.4",
+        "model": "zai-coding-plan/glm-5.3-flash",
         "variant": "high"
       },
       "explorer": {
@@ -36,11 +36,11 @@
         "variant": "low"
       },
       "designer": {
-        "model": "zai-coding-plan/glm-5.4",
+        "model": "zai-coding-plan/glm-5.3-flash",
         "variant": "medium"
       },
       "fixer": {
-        "model": "zai-coding-plan/glm-5.3",
+        "model": "zai-coding-plan/glm-5.3-flash",
         "variant": "high"
       }
     },
