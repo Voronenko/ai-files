@@ -9,6 +9,8 @@ bin/agent-browser
 bin/agy
 bin/antigravity
 bin/*.AppImage
+bin/ardia
+bin/.ardia-cli/
 bin/ast-grep
 bin/codegraph
 bin/codegraph-linux-x64

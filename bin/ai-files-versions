@@ -143,6 +143,19 @@ def appimage_version(pattern):
     return m.group(0) if m else "appimage"
 
 
+def usr_ardia_version():
+    """Ardia browser app installed via .deb (/usr/bin/ardia) — not the repo CLI."""
+    p = "/usr/bin/ardia"
+    if not (os.path.isfile(p) and os.access(p, os.X_OK)):
+        return None
+    try:
+        r = subprocess.run([p, "--version"], capture_output=True, text=True, timeout=20)
+        m = VER.search(((r.stdout or "") + " " + (r.stderr or "")).strip())
+        return m.group(0) if m else "installed"
+    except Exception:
+        return "installed"
+
+
 # ------------------------------------------------------------ latest fetchers
 
 def latest_pypi(pkg):
@@ -176,6 +189,11 @@ def latest_agy():
 
 def latest_prime_agent():
     return http(PRIME_AGENT_R2 + "/stable").strip().lstrip("v")
+
+
+def latest_ardia_cli():
+    # plugins repo tags the CLI releases cli-v0.12.1 (strip that prefix, not "v")
+    return re.sub(r"^cli-v", "", latest_gh("ardia-browser/plugins"))
 
 
 def latest_antigravity_page():
@@ -231,6 +249,11 @@ TOOLS = [
     T("rtk", "install-rtk", "github", "rtk-ai/rtk", "rtk"),
     T("reasonix", "install-cli-reasonix", "github", "esengine/DeepSeek-Reasonix", "reasonix"),
     T("agent-browser", "install-cli-agent-browser", "github", "vercel-labs/agent-browser", "agent-browser"),
+    T("ardia", "install-cli-ardia", "github", "ardia-browser/plugins", "ardia",
+      latest_fn=latest_ardia_cli),
+    T("ardia browser", "install-ardia-browser", "github", "ardia-browser/ardia",
+      installed_fn=lambda: (dpkg_version("ardia-bin") or dpkg_version("ardia")
+                            or usr_ardia_version())),
     T("ripgrep (rg)", "install-console-ripgrep", "github", "BurntSushi/ripgrep", "rg"),
     T("ast-grep", "install-console-ast-grep", "github", "ast-grep/ast-grep", "ast-grep"),
     T("tgrep", "install-console-tgrep", "github", "microsoft/tgrep", "tgrep"),
