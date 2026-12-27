@@ -28,8 +28,8 @@
         "variant": "high"
       },
       "oracle": {
-        "model": "zai-coding-plan/glm-5.3-flash",
-        "variant": "high"
+        "model": "zai-coding-plan/glm-5.4",
+        "variant": "max"
       },
       "explorer": {
         "model": "deepseek/deepseek-flash",
@@ -50,8 +50,8 @@
         "variant": "high"
       },
       "oracle": {
-        "model": "zai-coding-plan-v2/glm-5.3-flash",
-        "variant": "high"
+        "model": "zai-coding-plan-v2/glm-5.4",
+        "variant": "max"
       },
       "explorer": {
         "model": "deepseek/deepseek-flash",
