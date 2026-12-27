@@ -407,3 +407,17 @@ repositories:
         dstDir: skills/agent-browser/skill-data
       - src: skills/agent-browser
         dstDir: vendor/skills/vercel-labs/agent-browser
+
+  # ardia CLI agent skill — the exact files `ardia skills install` writes.
+  # The CLI binary ships from this repo's releases (tags cli-v*); the skill
+  # assets live at plugins/cli/ts/assets/skill/. Installed under bin/ via
+  # `make install-cli-ardia` (upstream install.sh is deliberately NOT used —
+  # it auto-dumps the skill globally). cua-driver companion skill is NOT
+  # vendored: runtime-downloaded from trycua/cua, skip with --no-cua.
+  # Opt-in: NOT in default_skills.yaml — enable per repo by listing
+  # 'ardia-browser/ardia' there.
+  - git: https://github.com/ardia-browser/plugins.git
+    version: main
+    sources:
+      - src: plugins/cli/ts/assets/skill
+        dstDir: vendor/skills/ardia-browser/ardia

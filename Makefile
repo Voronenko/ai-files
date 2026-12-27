@@ -1238,6 +1238,180 @@ install-cli-agent-browser:
 	echo "   Next (one-time): $$BIN_DIR/agent-browser install   # downloads Chromium"; \
 	if ! echo "$$PATH" | tr ':' '\n' | grep -qx "$$BIN_DIR"; then echo "Add to PATH: export PATH=\"$$BIN_DIR:\$$PATH\""; fi
 
+# ── ardia CLI (ardia-browser/plugins) — browser-control CLI → bin/.ardia-cli ─
+# Drives the RUNNING Ardia desktop browser (real tabs/logins); never starts one.
+# Deliberately does NOT use upstream apps/cli/install.sh: that one auto-dumps the
+# agent skill globally (`ardia skills install --auto` → ~/.claude/skills/ardia
+# etc.) on every install/update, edits shell rc PATH lines and links
+# ~/.local/bin/ardia. Here: tarball + .sha256 verified, extracted to
+# bin/.ardia-cli (layout bin/ardia, bin/ardia-libc.so, libexec/esbuild), symlink
+# bin/ardia. Skill stays ours: gilt-vendored (see Giltfile.yaml ardia-browser
+# entry); dump it per-repo on demand via `make ardia-skills-project`.
+ARDIA_CLI_VERSION ?=
+install-cli-ardia:
+	@set -euo pipefail; \
+	BIN_DIR="$(CURDIR)/bin"; mkdir -p "$$BIN_DIR"; \
+	case "$$(uname -m)" in x86_64|amd64) plat=linux-x64;; aarch64|arm64) plat=linux-arm64;; *) echo "Unsupported arch: $$(uname -m)" >&2; exit 1;; esac; \
+	if [ -n "$(ARDIA_CLI_VERSION)" ]; then \
+		ver="$(ARDIA_CLI_VERSION)"; ver="$${ver#v}"; ver="$${ver#cli-v}"; \
+		case "$$ver" in *[!0-9A-Za-z.-]*) echo "invalid ARDIA_CLI_VERSION: $$ver" >&2; exit 1;; esac; \
+		url="https://github.com/ardia-browser/plugins/releases/download/cli-v$$ver/ardia-cli-$$ver-$$plat.tar.gz"; \
+	else \
+		pattern="https://github\\.com/ardia-browser/plugins/releases/download/cli-v[0-9a-z.-]*/ardia-cli-[0-9a-z.-]*-$$plat\\.tar\\.gz"; \
+		url="$$(curl -fsSL "https://api.github.com/repos/ardia-browser/plugins/releases/latest" | grep -o "$$pattern" | head -n 1 || true)"; \
+		if [ -z "$$url" ]; then \
+			url="$$(curl -fsSL "https://api.github.com/repos/ardia-browser/plugins/releases?per_page=30" | grep -o "$$pattern" | head -n 1 || true)"; \
+		fi; \
+		[ -n "$$url" ] || { echo "ERROR: no ardia release ships the CLI for $$plat" >&2; exit 1; }; \
+		ver="$${url##*/ardia-cli-}"; ver="$${ver%%-$$plat.tar.gz}"; \
+	fi; \
+	echo "ardia CLI $$ver ($$plat)"; \
+	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT INT TERM; \
+	curl -fsSL "$$url" -o "$$tmp/ardia.tar.gz"; \
+	curl -fsSL "$$url.sha256" | awk '{ print $$1; exit }' > "$$tmp/expect"; \
+	echo "$$(cat "$$tmp/expect")  $$tmp/ardia.tar.gz" | sha256sum -c - >/dev/null \
+		|| { echo "ERROR: sha256 mismatch for $$url" >&2; exit 1; }; \
+	rm -rf "$$BIN_DIR/.ardia-cli"; mkdir -p "$$BIN_DIR/.ardia-cli"; \
+	tar -xzf "$$tmp/ardia.tar.gz" -C "$$BIN_DIR/.ardia-cli" --strip-components=1 --no-same-owner "ardia-cli-$$ver" \
+		|| { echo "ERROR: extraction failed" >&2; exit 1; }; \
+	[ -x "$$BIN_DIR/.ardia-cli/bin/ardia" ] || { echo "ERROR: tarball has no bin/ardia" >&2; exit 1; }; \
+	chmod 0755 "$$BIN_DIR/.ardia-cli/bin/ardia"; \
+	ln -sfn ".ardia-cli/bin/ardia" "$$BIN_DIR/ardia"; \
+	echo "✅ ardia CLI $$ver → $$BIN_DIR/ardia (→ .ardia-cli/bin/ardia)"; \
+	"$$BIN_DIR/ardia" --version 2>&1 | head -n 2 || true; \
+	echo "   No global skill was dumped (upstream install.sh NOT used)."; \
+	echo "   Per-repo skill dump: make ardia-skills-project   Clean strays: make ardia-skills-global-clean"; \
+	echo "   Claude sandbox: ardia browse binds a unix socket that seccomp blocks —"; \
+	echo "   run ardia calls with dangerouslyDisableSandbox (excludedCommands is set but not honored, see .ai-files/memory-bank/docs/ardia-cli-skills-mcp-control.md)"; \
+	if ! echo "$$PATH" | tr ':' '\n' | grep -qx "$$BIN_DIR"; then echo "Add to PATH: export PATH=\"$$BIN_DIR:\$$PATH\""; fi
+	@$(MAKE) --no-print-directory ardia-sandbox-allow || true
+
+uninstall-cli-ardia:
+	@rm -rf "$(CURDIR)/bin/.ardia-cli"
+	@rm -f "$(CURDIR)/bin/ardia"
+	@echo "✅ ardia CLI removed (browser .deb untouched)"
+
+# ── ardia browser (desktop app) — official .deb from ardia-browser/ardia ─────
+# The CLI needs this RUNNING app (control switch on) to drive anything.
+# Ubuntu 24.04+ (Pop!_OS) restricts AppImage user namespaces — .deb is the
+# reliable path. Needs sudo once for apt. Updates: Ardia's built-in updater,
+# or re-run this target. Pin with ARDIA_VERSION.
+ARDIA_VERSION ?=
+install-ardia-browser:
+	@set -euo pipefail; \
+	case "$$(uname -m)" in x86_64|amd64) arch=x64;; aarch64|arm64) arch=arm64;; *) echo "Unsupported arch: $$(uname -m)" >&2; exit 1;; esac; \
+	if [ -n "$(ARDIA_VERSION)" ]; then \
+		ver="$(ARDIA_VERSION)"; ver="$${ver#v}"; \
+		url="https://github.com/ardia-browser/ardia/releases/download/v$$ver/Ardia-$$ver-linux-$$arch.deb"; \
+	else \
+		pattern="https://github\\.com/ardia-browser/ardia/releases/download/v[0-9][0-9a-z.-]*/Ardia-[0-9][0-9a-z.-]*-linux-$$arch\\.deb"; \
+		url="$$(curl -fsSL "https://api.github.com/repos/ardia-browser/ardia/releases/latest" | grep -o "$$pattern" | head -n 1 || true)"; \
+		[ -n "$$url" ] || { echo "ERROR: no linux-$$arch .deb in latest ardia release" >&2; exit 1; }; \
+		ver="$${url##*/Ardia-}"; ver="$${ver%%-linux-$$arch.deb}"; \
+	fi; \
+	deb="$$(mktemp -d)/Ardia-$$ver-linux-$$arch.deb"; \
+	echo "⬇️  Ardia $$ver ($$arch .deb)"; \
+	curl -fsSL "$$url" -o "$$deb"; \
+	echo "   Installing (sudo apt) — enter your password if asked"; \
+	sudo apt-get install -y "$$deb"; \
+	rm -rf "$$(dirname "$$deb")"; \
+	echo "✅ Ardia browser $$ver installed"; \
+	echo "   Next: launch Ardia, finish onboarding, enable Settings › Advanced › Let programs control Ardia"
+
+# ── ardia skill dump control ─────────────────────────────────────────────────
+# `ardia skills install` writes SKILL.md+references into agent dirs. Without
+# --project it goes to the USER-global dir (~/.claude/skills/ardia ...) — that
+# is the dump we avoid: the skill is gilt-vendored instead (vendor/skills/
+# ardia-browser/ardia). This target places it in a PROJECT of your choice,
+# for chosen agents only, without the cua-driver companion skill.
+#   make ardia-skills-project                            # DIR=., TARGET=claude-code
+#   make ardia-skills-project DIR=~/work/proj TARGETS="claude-code opencode"
+ARDIA_SKILLS_DIR ?= .
+ARDIA_SKILLS_TARGET ?= claude-code
+ardia-skills-project:
+	@set -euo pipefail; \
+	command -v ardia >/dev/null 2>&1 || { \
+		[ -x "$(CURDIR)/bin/ardia" ] && PATH="$(CURDIR)/bin:$$PATH" || { echo "ERROR: ardia not found — make install-cli-ardia" >&2; exit 1; }; }; \
+	for t in $(TARGETS) $(ARDIA_SKILLS_TARGET); do \
+		echo "→ $$t → $(abspath $(ARDIA_SKILLS_DIR))"; \
+		( cd "$(ARDIA_SKILLS_DIR)" && ardia skills install --project --target "$$t" --no-cua ); \
+	done; \
+	echo "✅ ardia skill installed (--project, --no-cua — nothing global written)"
+
+# Remove stray USER-global ardia skill dumps (only ardia's own, marked
+# .ardia-skill). Removing is permanent: ardia never re-dumps into a folder the
+# user deleted. Re-run after any accidental `ardia skills install`/`--auto`.
+ARDIA_GLOBAL_SKILL_DIRS ?= $(HOME)/.claude/skills/ardia $(HOME)/.agents/skills/ardia $(HOME)/.config/opencode/skills/ardia $(HOME)/.cursor/skills/ardia
+ardia-skills-global-clean:
+	@set -euo pipefail; \
+	found=0; \
+	for d in $(ARDIA_GLOBAL_SKILL_DIRS); do \
+		if [ -d "$$d" ] && [ -f "$$d/.ardia-skill" ]; then \
+			rm -rf "$$d"; echo "removed $$d"; found=1; \
+		elif [ -e "$$d" ]; then \
+			echo "skip $$d (exists, not ardia's marked copy — review manually)"; \
+		fi; \
+	done; \
+	[ "$$found" = 1 ] || echo "✅ no global ardia skill dumps found"
+
+# ── ardia + Claude Code sandbox ──────────────────────────────────────────────
+# Without this, sandboxed `ardia` commands die with EROFS. Two dirs needed:
+#   ~/.local/share/ardia — CLI home (locks, usage.json, cua-driver skills)
+#   ~/.config/ardia      — CLI dataRoot = webuiDataDir() (Browse/<session-key>/
+#                          *.log|*.lock|*.sock daemon sessions, Scripts/, Notes/,
+#                          Telemetry/) — NOT ardia-gpui, which is the browser's
+#                          own Chromium profile and must stay sandbox-readonly.
+# Merges — never replaces — sandbox.filesystem.allowWrite and
+# sandbox.network.allowedDomains in the user's settings.json (follows the
+# ~/.claude/settings.json symlink to its real file). Idempotent; one-time
+# backup before first change; takes effect at the NEXT Claude session start.
+ARDIA_SANDBOX_WRITE_PATHS ?= ~/.local/share/ardia ~/.config/ardia
+ARDIA_SANDBOX_DOMAINS ?= release-assets.githubusercontent.com
+# `ardia browse` spawns a daemon that opens TCP to the browser's DevTools
+# port — a sandboxed command's private network namespace can never reach it
+# (allowLocalPorts is macOS-only), so ardia invocations must run OUTSIDE the
+# sandbox via excludedCommands (still permission-gated). Three spellings cover
+# PATH, repo-relative and ./-relative invocation.
+ARDIA_SANDBOX_EXCLUDES ?= "Bash(ardia *)" "Bash(bin/ardia *)" "Bash(./bin/ardia *)"
+ardia-sandbox-allow:
+	@set -euo pipefail; \
+	SETTINGS="$$(readlink -f "$$HOME/.claude/settings.json" 2>/dev/null || echo "$$HOME/.claude/settings.json")"; \
+	[ -f "$$SETTINGS" ] || { echo "⚠️  no settings file at $$SETTINGS — skipping sandbox config"; exit 0; }; \
+	command -v jq >/dev/null 2>&1 || { echo "⚠️  jq not found — merge ARDIA_SANDBOX_WRITE_PATHS into sandbox.filesystem.allowWrite, ARDIA_SANDBOX_DOMAINS into sandbox.network.allowedDomains and ARDIA_SANDBOX_EXCLUDES into sandbox.excludedCommands (all defined in this Makefile) in $$SETTINGS manually"; exit 0; }; \
+	changed=0; \
+	for p in $(ARDIA_SANDBOX_WRITE_PATHS); do \
+		if ! jq -e --arg p "$$p" '(.sandbox.filesystem.allowWrite // []) | index($$p)' "$$SETTINGS" >/dev/null; then \
+			[ -f "$$SETTINGS.ardia-bak" ] || cp -p "$$SETTINGS" "$$SETTINGS.ardia-bak"; \
+			mode="$$(stat -c %a "$$SETTINGS")"; tmp="$$(mktemp)"; \
+			jq --arg p "$$p" '.sandbox.filesystem.allowWrite = (((.sandbox.filesystem.allowWrite // []) + [$$p]) | unique)' "$$SETTINGS" > "$$tmp"; \
+			mv "$$tmp" "$$SETTINGS" && chmod "$$mode" "$$SETTINGS"; \
+			echo "✅ sandbox.filesystem.allowWrite += $$p  ($$SETTINGS)"; \
+			changed=1; \
+		fi; \
+	done; \
+	for d in $(ARDIA_SANDBOX_DOMAINS); do \
+		if ! jq -e --arg d "$$d" '(.sandbox.network.allowedDomains // []) | index($$d)' "$$SETTINGS" >/dev/null; then \
+			[ -f "$$SETTINGS.ardia-bak" ] || cp -p "$$SETTINGS" "$$SETTINGS.ardia-bak"; \
+			mode="$$(stat -c %a "$$SETTINGS")"; tmp="$$(mktemp)"; \
+			jq --arg d "$$d" '.sandbox.network.allowedDomains = (((.sandbox.network.allowedDomains // []) + [$$d]) | unique)' "$$SETTINGS" > "$$tmp"; \
+			mv "$$tmp" "$$SETTINGS" && chmod "$$mode" "$$SETTINGS"; \
+			echo "✅ sandbox.network.allowedDomains += $$d  ($$SETTINGS)"; \
+			changed=1; \
+		fi; \
+	done; \
+	for e in $(ARDIA_SANDBOX_EXCLUDES); do \
+		if ! jq -e --arg e "$$e" '(.sandbox.excludedCommands // []) | index($$e)' "$$SETTINGS" >/dev/null; then \
+			[ -f "$$SETTINGS.ardia-bak" ] || cp -p "$$SETTINGS" "$$SETTINGS.ardia-bak"; \
+			mode="$$(stat -c %a "$$SETTINGS")"; tmp="$$(mktemp)"; \
+			jq --arg e "$$e" '.sandbox.excludedCommands = (((.sandbox.excludedCommands // []) + [$$e]) | unique)' "$$SETTINGS" > "$$tmp"; \
+			mv "$$tmp" "$$SETTINGS" && chmod "$$mode" "$$SETTINGS"; \
+			echo "✅ sandbox.excludedCommands += $$e  ($$SETTINGS)"; \
+			changed=1; \
+		fi; \
+	done; \
+	[ "$$changed" = 1 ] && echo "   Takes effect at the NEXT Claude session start (backup: $$SETTINGS.ardia-bak)" \
+		|| echo "✅ sandbox config already has the ardia entries — nothing to do"
+
 install-cli-commandcode:
 	"$(HOME)/.nvm/versions/node/$(DEF_NODE)/bin/npm" install -g command-code
 	@$(MAKE) --no-print-directory _install-node-wrapper TOOL=commandcode NODE=$(DEF_NODE)
