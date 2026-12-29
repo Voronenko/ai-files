@@ -28,6 +28,8 @@ bin/sg
 bin/tgrep
 bin/*.wasm
 bin/wrappers/bmad-method
+bin/wrappers/mcp-ssh-manager
+bin/wrappers/openspec
 .cache
 .claude
 .codegraph/

@@ -39,6 +39,7 @@
         "server"
       ],
       "enabled": true,
+      "codemode": true,
       "environment": {
         "MCP_MEMORY_SQLITE_PATH": ".ai-files/memory.db",
         "MCP_MEMORY_STORAGE_BACKEND": "sqlite_vec",
@@ -54,7 +55,8 @@
         "--mcp"
       ],
       "enabled": true,
-      "alwaysLoad": true
+      "alwaysLoad": true,
+      "codemode": false
     },
     "graphify": {
       "type": "local",
@@ -62,14 +64,16 @@
         "graphify-mcp",
         "graphify-out/graph.json"
       ],
-      "enabled": true
+      "enabled": true,
+      "codemode": true
     },
     "ssh-manager": {
       "type": "local",
       "command": [
         "mcp-ssh-manager"
       ],
-      "enabled": true
+      "enabled": true,
+      "codemode": true
     }
   }
 }

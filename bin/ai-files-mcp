@@ -7,16 +7,18 @@ set -euo pipefail
 #   .mcp.json      PRIMARY (Claude/Kilo):  .mcpServers.<name>
 #                  {type, command, args[], env{}, autoApprove[]}
 #   opencode.json  SECONDARY (opencode):   .mcp.<name>
-#                  {type:"local", command:[cmd,...args], environment{}, enabled}
+#                  {type:"local", command:[cmd,...args], environment{}, enabled, codemode}
 #   zcode.json     SECONDARY (zcode):      .mcp.servers.<name>
-#                  {type:"stdio", command, args[], environment{}, enabled}
+#                  {type:"stdio", command, args[], environment{}, enabled, codemode}
 #
 # .mcp.json is the source of truth. Mutating commands (add/add-json/remove)
 # write the primary first, then apply the equivalent converted change to both
 # secondary files (skeletons are created on demand; unrelated top-level keys
 # are merged, never overwritten). autoApprove is stored in .mcp.json only —
-# opencode/zcode do not support it. alwaysLoad IS carried into both
-# secondaries by the converters (convert_to_*).
+# opencode/zcode do not support it. alwaysLoad and codemode ARE carried into
+# both secondaries by the converters (convert_to_*); codemode defaults to true
+# when unset so Code Mode exposure is deterministic (strict === true paths
+# exist in the opencode binary).
 #
 # 'sync' repairs drift from the primary into the secondaries; 'list' shows
 # per-file presence. 'shared-memory' handles nested checkouts — a repo cloned
@@ -207,7 +209,8 @@ convert_to_opencode() { # primary JSON on stdin -> opencode JSON on stdout
                   command: ([.command] + (.args // [])),
                   enabled: true }
                 + (if (.env // null) != null then { environment: .env } else {} end)
-                + (if has("alwaysLoad") then { alwaysLoad: .alwaysLoad } else {} end))
+                + (if has("alwaysLoad") then { alwaysLoad: .alwaysLoad } else {} end)
+                + (if has("codemode") then { codemode: .codemode } else { codemode: true } end))
           else (if (.transport // null) != null and (.type // null) == null
                 then . + { type: .transport } | del(.transport)
                 else .
@@ -223,7 +226,8 @@ convert_to_zcode() { # primary JSON on stdin -> zcode JSON on stdout
                   args: (.args // []),
                   enabled: true }
                 + (if (.env // null) != null then { environment: .env } else {} end)
-                + (if has("alwaysLoad") then { alwaysLoad: .alwaysLoad } else {} end))
+                + (if has("alwaysLoad") then { alwaysLoad: .alwaysLoad } else {} end)
+                + (if has("codemode") then { codemode: .codemode } else { codemode: true } end))
           else (if (.transport // null) != null and (.type // null) == null
                 then . + { type: .transport } | del(.transport)
                 else .
@@ -517,6 +521,7 @@ known_repo_memory_json() {
         type: "stdio",
         command: "memory",
         args: ["server"],
+        codemode: true,
         env: {
             MCP_MEMORY_SQLITE_PATH: $db,
             MCP_MEMORY_STORAGE_BACKEND: "sqlite_vec",
@@ -561,6 +566,7 @@ known_ssh_manager_json() {
         type: "stdio",
         command: "mcp-ssh-manager",
         args: [],
+        codemode: true,
         autoApprove: [
             "mcp__ssh-manager__ssh_execute",
             "mcp__ssh-manager__ssh_list_servers",
@@ -577,7 +583,8 @@ known_codegraph_json() {
         type: "stdio",
         command: "codegraph",
         args: ["serve", "--mcp"],
-        alwaysLoad: true
+        alwaysLoad: true,
+        codemode: false
     }'
 }
 
@@ -589,6 +596,7 @@ known_graphify_json() {
         type: "stdio",
         command: "graphify-mcp",
         args: ["graphify-out/graph.json"],
+        codemode: true,
         autoApprove: [
             "mcp__graphify__query_graph",
             "mcp__graphify__get_node",
@@ -652,8 +660,8 @@ cmd_list() {
         return 0
     fi
 
-    printf "%-24s %-10s %-14s %-12s\n" "SERVER" ".mcp.json" "opencode.json" "zcode.json"
-    local name p o z json
+    printf "%-24s %-10s %-14s %-12s %s\n" "SERVER" ".mcp.json" "opencode.json" "zcode.json" "LOAD"
+    local name p o z json always
     while IFS= read -r name; do
         [[ -z "$name" ]] && continue
         json="$(primary_get "$name")"
@@ -661,6 +669,10 @@ cmd_list() {
         if [[ -z "$json" ]]; then
             if opencode_has "$name"; then o="✓"; else o="-"; fi
             if zcode_has "$name"; then z="✓"; else z="-"; fi
+            local al2=false
+            if [[ -f "$CONFIG_OPENCODE" ]] && opencode_get "$name" | jq -e '.alwaysLoad == true' >/dev/null 2>&1; then al2=true; fi
+            if [[ "$al2" != "true" && -f "$CONFIG_ZCODE" ]] && zcode_get "$name" | jq -e '.alwaysLoad == true' >/dev/null 2>&1; then al2=true; fi
+            if [[ "$al2" == "true" ]]; then always="(A)"; else always="( )"; fi
         else
             if ! [[ -f "$CONFIG_OPENCODE" ]] || ! opencode_has "$name"; then o="-"
             elif opencode_entry_matches "$name" "$json"; then o="✓"
@@ -668,8 +680,20 @@ cmd_list() {
             if ! [[ -f "$CONFIG_ZCODE" ]] || ! zcode_has "$name"; then z="-"
             elif zcode_entry_matches "$name" "$json"; then z="✓"
             else z="~"; fi
+            # alwaysLoad may live in any of the three configs (manually edited
+            # or carried by the converters); treat the server as always-loaded
+            # if ANY of them sets it true.
+            local al=false
+            if printf '%s' "$json" | jq -e '.alwaysLoad == true' >/dev/null 2>&1; then al=true; fi
+            if [[ "$al" != "true" && -f "$CONFIG_OPENCODE" ]]; then
+                if opencode_get "$name" | jq -e '.alwaysLoad == true' >/dev/null 2>&1; then al=true; fi
+            fi
+            if [[ "$al" != "true" && -f "$CONFIG_ZCODE" ]]; then
+                if zcode_get "$name" | jq -e '.alwaysLoad == true' >/dev/null 2>&1; then al=true; fi
+            fi
+            if [[ "$al" == "true" ]]; then always="(A)"; else always="( )"; fi
         fi
-        printf "%-24s %-10s %-14s %-12s\n" "$name" "$p" "$o" "$z"
+        printf "%-24s %-10s %-14s %-12s %s\n" "$name" "$p" "$o" "$z" "$always"
     done <<< "$union"
     echo ""
     echo "  ✓ present & in sync   ~ present but differs from .mcp.json   - absent"
@@ -754,6 +778,8 @@ mcp_add() {
     local transport=""
     declare -A envvars
     local -a positionals=()
+    local codemode_override=""
+    local always_load_override=""
 
     # Option-aware parse (values consumed together with their flags).
     local -a args=("$@")
@@ -784,6 +810,19 @@ mcp_add() {
                 envvars["${env_line%%=*}"]="${env_line#*=}"
                 i=$((i+2))
                 ;;
+            --codemode)
+                [[ $((i+1)) -lt $n ]] || { echo "--codemode requires a value (true|false)"; exit 1; }
+                codemode_override="${args[$((i+1))]}"
+                i=$((i+2))
+                ;;
+            --always-load)
+                always_load_override="true"
+                i=$((i+1))
+                ;;
+            --no-always-load)
+                always_load_override="false"
+                i=$((i+1))
+                ;;
             --)
                 while (( $((i+1)) < n )); do
                     positionals+=("${args[$((i+1))]}")
@@ -808,6 +847,15 @@ mcp_add() {
         print_info "Registering built-in MCP server '$known' ..."
         local json
         json="$(known_server_json "$known")"
+        # Apply optional overrides
+        if [[ -n "$codemode_override" ]]; then
+            json="$(printf '%s' "$json" | jq --arg v "$codemode_override" '.codemode = ($v == "true")')"
+        fi
+        if [[ "$always_load_override" == "true" ]]; then
+            json="$(printf '%s' "$json" | jq '.alwaysLoad = true')"
+        elif [[ "$always_load_override" == "false" ]]; then
+            json="$(printf '%s' "$json" | jq 'del(.alwaysLoad)')"
+        fi
         apply_entry_everywhere "$known" "$json"
         return 0
     fi
@@ -874,6 +922,15 @@ mcp_add() {
             ;;
     esac
 
+    # Apply optional overrides
+    if [[ -n "$codemode_override" ]]; then
+        json="$(printf '%s' "$json" | jq --arg v "$codemode_override" '.codemode = ($v == "true")')"
+    fi
+    if [[ "$always_load_override" == "true" ]]; then
+        json="$(printf '%s' "$json" | jq '.alwaysLoad = true')"
+    elif [[ "$always_load_override" == "false" ]]; then
+        json="$(printf '%s' "$json" | jq 'del(.alwaysLoad)')"
+    fi
     apply_entry_everywhere "$name" "$json"
 }
 
@@ -1387,6 +1444,8 @@ JSON
               )
               +
               (if has("alwaysLoad") then { alwaysLoad: .alwaysLoad } else {} end)
+              +
+              (if has("codemode") then { codemode: .codemode } else { codemode: true } end)
             else
               .
             end
@@ -1443,6 +1502,9 @@ Known servers (registerable by name):
 Options for 'add':
   --transport http|sse|stdio
   --env NAME=VALUE      (can repeat)
+  --codemode true|false  Override Code Mode exposure (default: true)
+  --always-load         Mark server as always-loaded (autoApprove/direct tool)
+  --no-always-load      Clear always-loaded flag
   --                    end of options
 
 Examples:

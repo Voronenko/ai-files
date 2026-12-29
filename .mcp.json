@@ -6,6 +6,7 @@
       "args": [
         "server"
       ],
+      "codemode": true,
       "env": {
         "MCP_MEMORY_SQLITE_PATH": ".ai-files/memory.db",
         "MCP_MEMORY_STORAGE_BACKEND": "sqlite_vec",
@@ -47,6 +48,7 @@
       "type": "stdio",
       "command": "mcp-ssh-manager",
       "args": [],
+      "codemode": true,
       "autoApprove": [
         "mcp__ssh-manager__ssh_execute",
         "mcp__ssh-manager__ssh_list_servers",
@@ -63,7 +65,8 @@
         "serve",
         "--mcp"
       ],
-      "alwaysLoad": true
+      "alwaysLoad": true,
+      "codemode": false
     },
     "graphify": {
       "type": "stdio",
@@ -71,6 +74,7 @@
       "args": [
         "graphify-out/graph.json"
       ],
+      "codemode": true,
       "autoApprove": [
         "mcp__graphify__query_graph",
         "mcp__graphify__get_node",
