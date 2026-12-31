@@ -6,6 +6,7 @@
       "args": [
         "server"
       ],
+      "protocol": "legacy",
       "codemode": true,
       "env": {
         "MCP_MEMORY_SQLITE_PATH": ".ai-files/memory.db",

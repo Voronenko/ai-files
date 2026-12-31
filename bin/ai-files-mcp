@@ -5,9 +5,14 @@ set -euo pipefail
 # agent config files:
 #
 #   .mcp.json      PRIMARY (Claude/Kilo):  .mcpServers.<name>
-#                  {type, command, args[], env{}, autoApprove[]}
-#   opencode.json  SECONDARY (opencode):   .mcp.<name>
-#                  {type:"local", command:[cmd,...args], environment{}, enabled, codemode}
+#                  {type, command, args[], env{}, autoApprove[], protocol?}
+#   opencode.json  SECONDARY (opencode):   .mcp.servers.<name>   (OpenCode V2)
+#                  {type:"local", command:[cmd,...args], environment{}, protocol?,
+#                   disabled?, codemode? (only when false — V2 default is true)}
+#                  Legacy flat .mcp.<name> entries (V1) are migrated in place on
+#                  the next add/sync and deleted. `enabled` is NOT emitted (V2
+#                  reads `disabled`); an existing enabled:false is translated to
+#                  disabled:true.
 #   zcode.json     SECONDARY (zcode):      .mcp.servers.<name>
 #                  {type:"stdio", command, args[], environment{}, enabled, codemode}
 #
@@ -15,10 +20,19 @@ set -euo pipefail
 # write the primary first, then apply the equivalent converted change to both
 # secondary files (skeletons are created on demand; unrelated top-level keys
 # are merged, never overwritten). autoApprove is stored in .mcp.json only —
-# opencode/zcode do not support it. alwaysLoad and codemode ARE carried into
-# both secondaries by the converters (convert_to_*); codemode defaults to true
-# when unset so Code Mode exposure is deterministic (strict === true paths
-# exist in the opencode binary).
+# opencode/zcode do not support it. alwaysLoad is carried into both
+# secondaries. codemode is emitted into opencode only when false (V2 default
+# true); zcode keeps the explicit value.
+#
+# `protocol: "legacy"` on a classic stdio server makes OpenCode V2 skip its
+# `server/discover` probe (2026-07-28 revision). Servers that ignore the
+# probe otherwise stall the handshake (repo-memory: 97.5s vs ~2s — see
+# HANDOFF-repo-memory-opencode-registration.md). It is carried into
+# opencode.json and dropped from zcode.
+#
+# Do NOT enable `pool` for repo-memory in opencode.json: its
+# MCP_MEMORY_SQLITE_PATH is relative (.ai-files/memory.db, per-project DB); a
+# pooled connection requires a fixed cwd and would mix projects' databases.
 #
 # 'sync' repairs drift from the primary into the secondaries; 'list' shows
 # per-file presence. 'shared-memory' handles nested checkouts — a repo cloned
@@ -160,7 +174,7 @@ primary_get() { # <name> -> compact JSON or empty
 
 opencode_get() {
     [[ -f "$CONFIG_OPENCODE" ]] || return 0
-    jq -c --arg n "$1" '(.mcp[$n] // empty)' "$CONFIG_OPENCODE" 2>/dev/null || true
+    jq -c --arg n "$1" '((.mcp.servers[$n] // .mcp[$n]) // empty)' "$CONFIG_OPENCODE" 2>/dev/null || true
 }
 
 zcode_get() {
@@ -173,7 +187,7 @@ primary_has() {
 }
 
 opencode_has() {
-    [[ -f "$CONFIG_OPENCODE" ]] && jq -e --arg n "$1" '(.mcp[$n] // null) != null' "$CONFIG_OPENCODE" >/dev/null 2>&1
+    [[ -f "$CONFIG_OPENCODE" ]] && jq -e --arg n "$1" '((.mcp.servers[$n] // .mcp[$n]) // null) != null' "$CONFIG_OPENCODE" >/dev/null 2>&1
 }
 
 zcode_has() {
@@ -188,7 +202,8 @@ primary_names() {
 
 opencode_names() {
     if [[ -f "$CONFIG_OPENCODE" ]]; then
-        jq -r '.mcp | keys[]?' "$CONFIG_OPENCODE" 2>/dev/null || true
+        # V2 nested entries + legacy flat ones (excluding the literal servers key)
+        jq -r '((.mcp.servers // {}) | keys[]?), ((.mcp // {}) | keys[]? | select(. != "servers"))' "$CONFIG_OPENCODE" 2>/dev/null | sort -u || true
     fi
 }
 
@@ -202,15 +217,18 @@ zcode_names() {
 # Format converters (.mcp.json entry -> secondary entries)
 ############################################
 
-convert_to_opencode() { # primary JSON on stdin -> opencode JSON on stdout
+convert_to_opencode() { # primary JSON on stdin -> opencode V2 JSON on stdout
+    # V2: servers live under mcp.servers (written by the caller), `enabled` is
+    # not a field (V2 reads `disabled`), codemode defaults to true (emit only
+    # when false), protocol is carried when the primary sets it.
     jq 'del(.autoApprove)
         | if ((.type // .transport) == "stdio")
           then ({ type: "local",
-                  command: ([.command] + (.args // [])),
-                  enabled: true }
+                  command: ([.command] + (.args // [])) }
                 + (if (.env // null) != null then { environment: .env } else {} end)
                 + (if has("alwaysLoad") then { alwaysLoad: .alwaysLoad } else {} end)
-                + (if has("codemode") then { codemode: .codemode } else { codemode: true } end))
+                + (if has("codemode") and .codemode == false then { codemode: false } else {} end)
+                + (if has("protocol") then { protocol: .protocol } else {} end))
           else (if (.transport // null) != null and (.type // null) == null
                 then . + { type: .transport } | del(.transport)
                 else .
@@ -259,15 +277,22 @@ write_opencode_entry() { # <name> <primary-json>
     ensure_opencode
     local entry
     entry="$(printf '%s' "$2" | convert_to_opencode)"
-    # Re-syncing must not flip a deliberately disabled server back on: keep an
-    # existing `enabled` value, regenerate everything else. has("enabled") is
-    # used because jq's `//` treats a legitimate `false` as empty.
+    # Write to the V2 spot (mcp.servers.<name>), carrying over a deliberate
+    # disable: `disabled:true` in V2, or a legacy flat `enabled:false` (V2
+    # ignores `enabled`) translated during migration. has()/== checks because
+    # jq's `//` treats a legitimate false as empty. The stale flat V1 entry is
+    # deleted so the deprecated shape cannot shadow the migration forever.
     jq_apply "$CONFIG_OPENCODE" \
-        '.mcp[$name] as $old
-         | (if ($old | type == "object" and has("enabled")) then $old.enabled else null end) as $en
-         | .mcp = ((.mcp // {}) + { ($name): ($entry * (if $en != null then { enabled: $en } else {} end)) })' \
+        '.mcp.servers[$name] as $nested
+         | ($nested // .mcp[$name]) as $old
+         | (if ($old | type == "object"
+                and ((has("disabled") and .disabled == true)
+                     or (has("enabled") and .enabled == false)))
+            then { disabled: true } else {} end) as $dis
+         | .mcp = ((.mcp // {}) | del(.[$name]))
+         | .mcp = ((.mcp // {}) + { servers: (((.mcp // {}).servers // {}) + { ($name): ($entry * $dis) }) })' \
         --arg name "$1" --argjson entry "$entry"
-    print_success "  opencode.json: synced '$1' (converted)"
+    print_success "  opencode.json: synced '$1' (converted, V2 mcp.servers)"
 }
 
 write_zcode_entry() { # <name> <primary-json>
@@ -326,7 +351,10 @@ remove_from_opencode() { # <name>
         print_info "  (dry-run) would remove '$1' from opencode.json"
         return 0
     fi
-    jq_apply "$CONFIG_OPENCODE" '.mcp = ((.mcp // {}) | del(.[$name]))' --arg name "$1"
+    # V2 nested spot + legacy flat spot
+    jq_apply "$CONFIG_OPENCODE" \
+        '.mcp = ((((.mcp // {}) | del(.[$name])) + { servers: (((.mcp // {}).servers // {}) | del(.[$name])) }))' \
+        --arg name "$1"
 }
 
 remove_from_zcode() { # <name>
@@ -338,12 +366,12 @@ remove_from_zcode() { # <name>
 }
 
 # Compare a secondary entry against the conversion of the primary entry.
-# `enabled` is excluded: it is preserved from the secondary config on re-sync
+# `disabled` is excluded: it is preserved from the secondary config on re-sync
 # and may legitimately differ from the freshly converted value.
 opencode_entry_matches() { # <name> <primary-json>
     local expected actual
-    expected="$(printf '%s' "$2" | convert_to_opencode | jq -Sc 'del(.enabled)')"
-    actual="$(opencode_get "$1" | jq -Sc 'del(.enabled)' 2>/dev/null || true)"
+    expected="$(printf '%s' "$2" | convert_to_opencode | jq -Sc 'del(.disabled)')"
+    actual="$(opencode_get "$1" | jq -Sc 'del(.disabled)' 2>/dev/null || true)"
     [[ -n "$expected" && "$actual" == "$expected" ]]
 }
 
@@ -413,7 +441,7 @@ sqlite_path_in() { # <kind: primary|opencode|zcode> -> configured path or empty
             ;;
         opencode)
             [[ -f "$CONFIG_OPENCODE" ]] || return 0
-            jq -r --arg n "$SERVER_MEMORY" '(.mcp[$n].environment.MCP_MEMORY_SQLITE_PATH // empty)' "$CONFIG_OPENCODE" 2>/dev/null || true
+            jq -r --arg n "$SERVER_MEMORY" '((.mcp.servers[$n].environment.MCP_MEMORY_SQLITE_PATH // .mcp[$n].environment.MCP_MEMORY_SQLITE_PATH) // empty)' "$CONFIG_OPENCODE" 2>/dev/null || true
             ;;
         zcode)
             [[ -f "$CONFIG_ZCODE" ]] || return 0
@@ -431,7 +459,11 @@ set_sqlite_path_in() { # <kind> <new-path>
             ;;
         opencode)
             jq_apply "$CONFIG_OPENCODE" \
-                'if (.mcp[$n].environment.MCP_MEMORY_SQLITE_PATH // null) != null then .mcp[$n].environment.MCP_MEMORY_SQLITE_PATH = $p else . end' \
+                'if (.mcp.servers[$n].environment.MCP_MEMORY_SQLITE_PATH // null) != null
+                 then .mcp.servers[$n].environment.MCP_MEMORY_SQLITE_PATH = $p
+                 elif (.mcp[$n].environment.MCP_MEMORY_SQLITE_PATH // null) != null
+                 then .mcp[$n].environment.MCP_MEMORY_SQLITE_PATH = $p
+                 else . end' \
                 --arg n "$SERVER_MEMORY" --arg p "$2"
             ;;
         zcode)
@@ -521,6 +553,9 @@ known_repo_memory_json() {
         type: "stdio",
         command: "memory",
         args: ["server"],
+        # classic stdio server: OpenCode V2 skips its server/discover probe
+        # (probe stall measured at 97.5s vs ~2s legacy handshake)
+        protocol: "legacy",
         codemode: true,
         env: {
             MCP_MEMORY_SQLITE_PATH: $db,
@@ -1424,15 +1459,14 @@ JSON
     tmp="$(mktemp)"
 
     jq '
-      # Convert Claude/Desktop MCP format
+      # Convert Claude/Desktop MCP format to OpenCode V2 entries
       .mcpServers
       | with_entries(
           .value |= (
             if .type == "stdio" or .transport == "stdio" then
               {
                 type: "local",
-                command: ([.command] + (.args // [])),
-                enabled: true
+                command: ([.command] + (.args // []))
               }
               +
               (
@@ -1445,7 +1479,9 @@ JSON
               +
               (if has("alwaysLoad") then { alwaysLoad: .alwaysLoad } else {} end)
               +
-              (if has("codemode") then { codemode: .codemode } else { codemode: true } end)
+              (if has("codemode") and .codemode == false then { codemode: false } else {} end)
+              +
+              (if has("protocol") then { protocol: .protocol } else {} end)
             else
               .
             end
@@ -1453,7 +1489,11 @@ JSON
         )
     ' "$SRC" > "$tmp"
 
-    jq_apply "$DST" '.mcp = ((.mcp // {}) + $imported[0])' --slurpfile imported "$tmp"
+    # V2: imported entries go under mcp.servers; a legacy flat duplicate of the
+    # same server is dropped so the nested entry wins.
+    jq_apply "$DST" \
+        '.mcp = (((.mcp // {}) | del(.servers)) + { servers: (((.mcp // {}).servers // {}) * $imported[0]) })' \
+        --slurpfile imported "$tmp"
 
     rm -f "$tmp"
 

@@ -73,9 +73,9 @@ if command -v jq >/dev/null 2>&1 && [[ -x "$REPO_ROOT/bin/ai-files" ]]; then
         "$R/.mcp.json" >/dev/null 2>&1 \
         && ok "s3 .mcp.json entry (command == wrapper abs path)" || bad "s3 .mcp.json entry"
     jq -e --arg c "$EXAMPLE" \
-        '(.mcp["mcp-server-wrapper"].command | .[0]) == $c and .mcp["mcp-server-wrapper"].type == "local"' \
+        '(.mcp.servers["mcp-server-wrapper"].command | .[0]) == $c and .mcp.servers["mcp-server-wrapper"].type == "local"' \
         "$R/opencode.json" >/dev/null 2>&1 \
-        && ok "s3 opencode.json entry" || bad "s3 opencode.json entry"
+        && ok "s3 opencode.json entry (V2 mcp.servers)" || bad "s3 opencode.json entry"
     jq -e --arg c "$EXAMPLE" \
         '.mcp.servers["mcp-server-wrapper"].command == $c' \
         "$R/zcode.json" >/dev/null 2>&1 \

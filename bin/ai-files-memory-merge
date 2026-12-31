@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""Merge two repo-memory (sqlite) databases into one, plus session logs.
+
+Usage:
+    ai-files-memory-merge <master> <import> [--dry-run]
+
+<master>/<import> may be either a folder containing memory.db (+sessions/) or a
+memory.db file directly. A folder without memory.db is allowed: sessions are
+still merged, and when only the IMPORT side has a db, the master db is seeded
+from it with a consistent snapshot first. When both dbs exist, the newer mtime
+wins and becomes the merge destination (roles are swapped automatically if the
+import side is newer). Imported memories gain an `imported:<label>` tag and an
+import_info metadata block. Embeddings are NOT merged (raw mode); semantic
+search will not see imported rows until they are re-stored.
+"""
+import argparse
+import json
+import os
+import shutil
+import sqlite3
+import sys
+from datetime import datetime
+
+MEMORY_COLUMNS = (
+    "content_hash", "content", "tags", "memory_type", "metadata",
+    "created_at", "updated_at", "created_at_iso", "updated_at_iso",
+    "deleted_at", "store", "parent_id", "version", "confidence",
+    "last_accessed", "superseded_by", "embedding_pending",
+    "superseded_at",
+)
+GRAPH_COLUMNS = (
+    "source_hash", "target_hash", "similarity", "connection_types",
+    "metadata", "created_at", "relationship_type",
+)
+BELIEF_COLUMNS = (
+    "belief_hash", "content", "confidence", "status", "created_at",
+    "updated_at", "derived_from", "contradicted_by", "metadata",
+)
+ONTOLOGY_COLUMNS = ("kind", "key", "parent", "payload_json", "updated_at", "hlc", "deleted_at")
+
+
+def die(msg, code=1):
+    print(f"ERROR: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def resolve(path):
+    """Return (db_path_or_None, folder). db is None when the folder has no memory.db."""
+    if os.path.isfile(path):
+        folder = os.path.dirname(os.path.abspath(path)) or os.getcwd()
+        return path, folder
+    if os.path.isdir(path):
+        db = os.path.join(path, "memory.db")
+        return (db if os.path.exists(db) else None), path
+    die(f"path does not exist: {path}")
+
+
+def db_mtime(db_path):
+    mt = os.path.getmtime(db_path)
+    for suf in ("-wal", "-shm"):
+        p = db_path + suf
+        if os.path.exists(p):
+            mt = max(mt, os.path.getmtime(p))
+    return mt
+
+
+def table_exists(conn, name):
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone() is not None
+
+
+def table_columns(conn, name):
+    return [r[1] for r in conn.execute(f"PRAGMA table_info({name})")]
+
+
+def shared_columns(conn_a, conn_b, table, candidates):
+    a = set(table_columns(conn_a, table))
+    b = set(table_columns(conn_b, table))
+    return [c for c in candidates if c in a and c in b]
+
+
+def open_db(path, readonly=False):
+    if readonly:
+        uri = "file:" + path.replace("?", "%3f").replace("#", "%23") + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True)
+    else:
+        conn = sqlite3.connect(path)
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def default_label(source_db):
+    d = os.path.dirname(os.path.abspath(source_db))
+    if os.path.basename(d).startswith(".ai-files"):
+        d = os.path.dirname(d)
+    return os.path.basename(d.rstrip(os.sep)) or "imported"
+
+
+def provenance_tags(tags, label):
+    current = [t.strip() for t in (tags or "").split(",") if t.strip()]
+    tag = f"imported:{label}"
+    if tag not in current:
+        current.append(tag)
+    return ",".join(current)
+
+
+def provenance_metadata(metadata, source, merge_id):
+    try:
+        meta = json.loads(metadata) if metadata else {}
+        if not isinstance(meta, dict):
+            meta = {}
+    except (ValueError, TypeError):
+        meta = {}
+    meta["import_info"] = {
+        "source": os.path.abspath(source),
+        "imported_at": datetime.now().isoformat(),
+        "merge_id": merge_id,
+    }
+    return json.dumps(meta)
+
+
+def row_to_dict(cols, row):
+    return dict(zip(cols, row))
+
+
+def merge_sessions(import_folder, master_folder, dry_run=False):
+    """Copy import sessions into master; newer mtime wins on clash."""
+    src_sessions = os.path.join(import_folder, "sessions")
+    dst_sessions = os.path.join(master_folder, "sessions")
+    copied = 0
+    if not os.path.isdir(src_sessions):
+        print("Sessions: nothing to merge (no sessions dir on import side).")
+        return 0
+    os.makedirs(dst_sessions, exist_ok=True)
+    for name in os.listdir(src_sessions):
+        sp = os.path.join(src_sessions, name)
+        if not os.path.isfile(sp):
+            continue
+        dp = os.path.join(dst_sessions, name)
+        if os.path.exists(dp) and os.path.getmtime(sp) < os.path.getmtime(dp):
+            continue
+        if not dry_run:
+            shutil.copy2(sp, dp)
+        copied += 1
+    verb = "Would copy" if dry_run else "Copied"
+    print(f"{verb} {copied} session file(s).")
+    return copied
+
+
+def merge(master_arg, import_arg, dry_run=False, keep_roles=False):
+    master_db, master_folder = resolve(master_arg)
+    import_db, import_folder = resolve(import_arg)
+
+    # db-less sides: sessions-only merge, or seed master from import snapshot
+    if master_db is None or import_db is None:
+        target_db = os.path.join(master_folder, "memory.db")
+        if master_db is None and import_db is not None:
+            if dry_run:
+                con = open_db(import_db, readonly=True)
+                n = (con.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
+                     if table_exists(con, "memories") else "?")
+                con.close()
+                print(f"Master db missing — would create {target_db} as snapshot of "
+                      f"{import_db} ({n} memories).")
+                merge_sessions(import_folder, master_folder, dry_run=True)
+                print("\nDRY RUN — no changes applied.")
+                return
+            os.makedirs(master_folder, exist_ok=True)
+            src = sqlite3.connect(import_db)
+            dst = sqlite3.connect(target_db)
+            src.backup(dst)  # consistent snapshot, wal-safe
+            src.close()
+            dst.close()
+            print(f"Seeded master db: {target_db} (snapshot of {import_db}).")
+        elif master_db is not None and import_db is None:
+            print("Import side has no memory.db — sessions-only merge.")
+        else:
+            print("Neither side has a memory.db — sessions-only merge.")
+        merge_sessions(import_folder, master_folder, dry_run=dry_run)
+        print("\nMerge complete." if not dry_run else "\nDRY RUN — no changes applied.")
+        return
+
+    # winner by mtime
+    m_master = db_mtime(master_db)
+    m_import = db_mtime(import_db)
+    swapped = False
+    if m_import > m_master and not keep_roles:
+        master_db, import_db = import_db, master_db
+        master_folder, import_folder = import_folder, master_folder
+        master_arg, import_arg = import_arg, master_arg
+        swapped = True
+        print(f"Winner (newer db): {master_db}")
+        print("Roles swapped: import side was newer.")
+    else:
+        print(f"Winner (newer db): {master_db}")
+
+    print(f"Master:  {master_db}  (mtime {datetime.fromtimestamp(db_mtime(master_db))})")
+    print(f"Import:  {import_db}  (mtime {datetime.fromtimestamp(db_mtime(import_db))})")
+
+    src = open_db(import_db, readonly=True)
+    dst = open_db(master_db, readonly=False)
+
+    if not table_exists(src, "memories") or not table_exists(dst, "memories"):
+        die("one of the databases has no 'memories' table")
+
+    merge_id = datetime.now().strftime("%Y%m%d%H%M%S") + "-" + os.urandom(4).hex()
+    label = default_label(import_db)
+
+    mem_cols = shared_columns(src, dst, "memories", MEMORY_COLUMNS)
+    for req in ("content_hash", "content"):
+        if req not in mem_cols:
+            die(f"memories table lacks required column '{req}'")
+
+    src_rows = [row_to_dict(mem_cols, r) for r in src.execute(f"SELECT {', '.join(mem_cols)} FROM memories")]
+    dest_rows = dst.execute("SELECT content_hash, updated_at FROM memories").fetchall()
+    dest_map = {r[0]: r[1] for r in dest_rows}
+    dest_hashes = set(dest_map)
+
+    new_rows = []
+    updated_rows = []
+    dup = 0
+    for r in src_rows:
+        h = r["content_hash"]
+        if h not in dest_hashes:
+            new_rows.append(r)
+        else:
+            dup += 1
+            src_upd = r.get("updated_at") or r.get("created_at") or 0
+            dst_upd = dest_map.get(h) or 0
+            if src_upd and (not dst_upd or src_upd > dst_upd):
+                updated_rows.append(r)
+
+    # graph
+    graph_cols = shared_columns(src, dst, "memory_graph", GRAPH_COLUMNS) if (table_exists(src, "memory_graph") and table_exists(dst, "memory_graph")) else []
+    graph_edges = []
+    graph_skipped = 0
+    if graph_cols:
+        known = dest_hashes | {r["content_hash"] for r in new_rows} | {r["content_hash"] for r in updated_rows}
+        for r in src.execute(f"SELECT {', '.join(graph_cols)} FROM memory_graph"):
+            row = row_to_dict(graph_cols, r)
+            if row["source_hash"] in known and row["target_hash"] in known:
+                graph_edges.append(row)
+            else:
+                graph_skipped += 1
+
+    # beliefs
+    belief_cols = shared_columns(src, dst, "beliefs", BELIEF_COLUMNS) if (table_exists(src, "beliefs") and table_exists(dst, "beliefs")) else []
+    new_beliefs = []
+    updated_beliefs = []
+    if belief_cols:
+        dest_beliefs = {r[0]: r[1] for r in dst.execute("SELECT belief_hash, updated_at FROM beliefs").fetchall()} if table_exists(dst, "beliefs") else {}
+        for r in src.execute(f"SELECT {', '.join(belief_cols)} FROM beliefs"):
+            row = row_to_dict(belief_cols, r)
+            bh = row["belief_hash"]
+            if bh not in dest_beliefs:
+                new_beliefs.append(row)
+            else:
+                src_upd = row.get("updated_at") or row.get("created_at") or ""
+                dst_upd = dest_beliefs.get(bh) or ""
+                if src_upd > dst_upd:
+                    updated_beliefs.append(row)
+
+    # ontology
+    ont_cols = shared_columns(src, dst, "ontology_entries", ONTOLOGY_COLUMNS) if (table_exists(src, "ontology_entries") and table_exists(dst, "ontology_entries")) else []
+    ont_rows = []
+    if ont_cols:
+        for r in src.execute(f"SELECT {', '.join(ont_cols)} FROM ontology_entries"):
+            ont_rows.append(row_to_dict(ont_cols, r))
+
+    print("\nMerge plan:")
+    print(f"  new memories:      {len(new_rows)}")
+    print(f"  updated memories:  {len(updated_rows)}")
+    print(f"  duplicates:        {dup - len(updated_rows)} (skipped)")
+    if graph_edges or graph_skipped:
+        print(f"  relationships:     {len(graph_edges)} ({graph_skipped} dangling skipped)")
+    if belief_cols:
+        print(f"  new beliefs:       {len(new_beliefs)}")
+        print(f"  updated beliefs:   {len(updated_beliefs)}")
+    if ont_rows:
+        print(f"  ontology entries:  {len(ont_rows)}")
+    print(f"  provenance:        imported:{label}  merge_id={merge_id}")
+    print("  embeddings:        skipped (raw mode)")
+
+    if dry_run:
+        print("\nDRY RUN — no changes applied.")
+        src.close(); dst.close()
+        return
+
+    # backup
+    ts = datetime.now().strftime("%Y%m%d%H%M%S")
+    backup = master_db + f".bak.{ts}"
+    shutil.copy2(master_db, backup)
+    print(f"\nBackup: {backup}")
+
+    # insert new memories
+    hash_to_id = {}
+    if new_rows:
+        cols = mem_cols
+        placeholders = ", ".join("?" for _ in cols)
+        stmt = f"INSERT INTO memories ({', '.join(cols)}) VALUES ({placeholders})"
+        for row in new_rows:
+            values = []
+            for c in cols:
+                if c == "tags":
+                    values.append(provenance_tags(row.get("tags"), label))
+                elif c == "metadata":
+                    values.append(provenance_metadata(row.get("metadata"), import_db, merge_id))
+                else:
+                    values.append(row.get(c))
+            cur = dst.execute(stmt, values)
+            hash_to_id[row["content_hash"]] = cur.lastrowid
+        print(f"Inserted {len(new_rows)} memories.")
+
+    # update existing memories where source newer
+    if updated_rows:
+        set_cols = [c for c in mem_cols if c != "content_hash"]
+        set_clause = ", ".join(f"{c}=?" for c in set_cols)
+        for row in updated_rows:
+            values = []
+            for c in set_cols:
+                if c == "tags":
+                    values.append(provenance_tags(row.get("tags"), label))
+                elif c == "metadata":
+                    values.append(provenance_metadata(row.get("metadata"), import_db, merge_id))
+                else:
+                    values.append(row.get(c))
+            values.append(row["content_hash"])
+            dst.execute(f"UPDATE memories SET {set_clause} WHERE content_hash=?", values)
+        print(f"Updated {len(updated_rows)} memories.")
+
+    # graph
+    if graph_edges and table_exists(dst, "memory_graph"):
+        placeholders = ", ".join("?" for _ in graph_cols)
+        stmt = f"INSERT OR IGNORE INTO memory_graph ({', '.join(graph_cols)}) VALUES ({placeholders})"
+        for row in graph_edges:
+            dst.execute(stmt, [row.get(c) for c in graph_cols])
+        print(f"Inserted {len(graph_edges)} relationships.")
+
+    # beliefs
+    if belief_cols and table_exists(dst, "beliefs"):
+        # new
+        if new_beliefs:
+            placeholders = ", ".join("?" for _ in belief_cols)
+            stmt = f"INSERT OR IGNORE INTO beliefs ({', '.join(belief_cols)}) VALUES ({placeholders})"
+            for row in new_beliefs:
+                dst.execute(stmt, [row.get(c) for c in belief_cols])
+        # updated
+        if updated_beliefs:
+            set_cols = [c for c in belief_cols if c != "belief_hash"]
+            set_clause = ", ".join(f"{c}=?" for c in set_cols)
+            for row in updated_beliefs:
+                values = [row.get(c) for c in set_cols] + [row["belief_hash"]]
+                dst.execute(f"UPDATE beliefs SET {set_clause} WHERE belief_hash=?", values)
+        if new_beliefs or updated_beliefs:
+            print(f"Beliefs: +{len(new_beliefs)} new, {len(updated_beliefs)} updated.")
+
+    # ontology upsert
+    if ont_rows and table_exists(dst, "ontology_entries"):
+        placeholders = ", ".join("?" for _ in ont_cols)
+        update_cols = [c for c in ont_cols if c not in ("kind", "key")]
+        set_clause = ", ".join(f"{c}=excluded.{c}" for c in update_cols)
+        stmt = (f"INSERT INTO ontology_entries ({', '.join(ont_cols)}) VALUES ({placeholders}) "
+                f"ON CONFLICT(kind,key) DO UPDATE SET {set_clause} "
+                f"WHERE excluded.updated_at > ontology_entries.updated_at")
+        for row in ont_rows:
+            dst.execute(stmt, [row.get(c) for c in ont_cols])
+        print(f"Upserted {len(ont_rows)} ontology entries.")
+
+    dst.commit()
+
+    merge_sessions(import_folder, master_folder)
+
+    src.close()
+    dst.close()
+    print("\nMerge complete.")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Merge two repo-memory databases.")
+    ap.add_argument("master", help="master folder/db (destination)")
+    ap.add_argument("import_", help="import folder/db (source)")
+    ap.add_argument("--dry-run", action="store_true", help="preview only")
+    ap.add_argument("--keep-roles", action="store_true",
+                    help="never swap master/import even when the import db is newer "
+                         "(for scripted fixes where the destination is explicit)")
+    args = ap.parse_args()
+    if not args.import_:
+        die("usage: ai-files-memory-merge <master> <import> [--dry-run]")
+    merge(args.master, args.import_, dry_run=args.dry_run, keep_roles=args.keep_roles)
+
+
+if __name__ == "__main__":
+    main()

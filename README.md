@@ -616,6 +616,26 @@ Walk through the steps as usual; at step 6 answer `y` to "Use shared memory DB +
 
 Nothing is overridden: existing shared files always win, and answering `n` at the prompt leaves the repo fully per-repo. Run the same command in each sibling clone to adopt the shared state. Note: a global `MCP_MEMORY_SQLITE_PATH` env var outranks the shared path — unset it in this mode. Re-running is safe: an already-shared repo is detected and skipped.
 
+### ai-files doctor — drift detection between .ai-files/ and .ai-files-shared/
+
+Repos can drift half-into-both layouts: session remains + a memory db accumulating in a misplaced `.ai-files-shared/` *inside* the repo root while `.ai-files/` stays bare, configs pointing at a dead (often empty parent-level) shared path. `bin/ai-files-doctor [ROOT]` reports each anomaly with its resolution and recognizes the two legit layouts (clean per-repo; shared mode with the sessions symlink) as clean:
+
+- misplaced `.ai-files-shared/` inside the repo root,
+- configured `MCP_MEMORY_SQLITE_PATH` that doesn't resolve to an existing db (incl. stale duplicate config shapes `memory-path` can't see),
+- empty parent-level `.ai-files-shared/` orphan,
+- session files living outside `.ai-files/sessions/` in a shared dir the repo is wired to.
+
+`--fix` applies the resolution — **absorb** (default; fold everything into `.ai-files/`, repoint all configs via `ai-files mcp memory-path`, archive the misplaced dir as `.ai-files-shared.bak-<ts>`, remove an empty parent orphan) or **promote** (chosen automatically when the parent shared dir is already in use by sibling clones; fold everything *up* into `../.ai-files-shared/`, symlink `.ai-files/sessions`). `-y` for non-interactive runs, `--dry-run` to preview, `--absorb`/`--promote` to override the recommendation. Exit code 0 = clean, 1 = anomalies.
+
+Helpers used by the fix (fine to run by hand):
+
+```bash
+bin/ai-files-session-merge <master-dir> <import-dir> [--dry-run]  # merge sessions/, newer mtime wins
+bin/ai-files-memory-merge  <master-dir> <import-dir> [--dry-run] [--keep-roles]
+# hash-dedup memory merge + session copy; seeds master/memory.db from a snapshot
+# when the master has no db yet; --keep-roles never swaps destination roles
+```
+
 ### ai-files version
 
 Show version information for the ai-files project. The version is derived from git tags, branch names, or commit hashes.

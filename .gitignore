@@ -20,8 +20,6 @@ bin/opencode
 bin/opencode1
 bin/pi
 bin/.pi-version
-bin/reasonix
-bin/reasonix-cli
 bin/rg
 bin/rtk
 bin/sg
