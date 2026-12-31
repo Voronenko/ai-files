@@ -142,7 +142,7 @@ cat > "$T8/.mcp.json" <<'JSON'
 JSON
 cat > "$T8/opencode.json" <<'JSON'
 { "mcp": { "servers": { "repo-memory": { "type": "local", "command": ["memory","server"],
-  "environment": { "MCP_MEMORY_SQLITE_PATH": ".ai-files/memory.db" } } } }
+  "environment": { "MCP_MEMORY_SQLITE_PATH": ".ai-files/memory.db" } } } } }
 JSON
 # custom path must be left alone:
 cat > "$T8/zcode.json" <<'JSON'
@@ -187,7 +187,7 @@ timeout 10 bash -c "cd '$T11' && '$MCP' add --transport http sentry https://mcp.
 RC=$?
 expect "t11 http add terminates (no parser infinite loop) and exits 0" test $RC -eq 0
 expect "t11 http entry in all three configs" \
-    bash -c "jq -e '.mcpServers.sentry.type == \"http\"' '$T11/.mcp.json' && jq -e '.mcp.sentry.url == \"https://mcp.sentry.dev/mcp\"' '$T11/opencode.json' && jq -e '.mcp.servers.sentry.url == \"https://mcp.sentry.dev/mcp\"' '$T11/zcode.json'"
+    bash -c "jq -e '.mcpServers.sentry.type == \"http\"' '$T11/.mcp.json' && jq -e '.mcp.servers.sentry.url == \"https://mcp.sentry.dev/mcp\"' '$T11/opencode.json' && jq -e '.mcp.servers.sentry.url == \"https://mcp.sentry.dev/mcp\"' '$T11/zcode.json'"
 (cd "$T11" && "$MCP" add --transport stdio git --env TOKEN=AA -- npx -y git-mcp-server) >/dev/null 2>&1
 expect "t11 stdio entry with env + args in primary" \
     bash -c "jq -e '.mcpServers.git.command == \"npx\" and (.mcpServers.git.args|join(\" \")) == \"-y git-mcp-server\" and .mcpServers.git.env.TOKEN == \"AA\"' '$T11/.mcp.json'"
@@ -303,7 +303,7 @@ expect "t16 check exits 1 when env var points elsewhere" \
 mkdir -p "$T16/shared"
 (cd "$T16" && MCP_MEMORY_SQLITE_PATH="$NEW16" "$MCP" memory-path -y) >/dev/null 2>&1
 expect "t16 all three configs rewritten to env path" \
-    bash -c "jq -e '.mcpServers[\"repo-memory\"].env.MCP_MEMORY_SQLITE_PATH == \"$NEW16\"' '$T16/.mcp.json' && jq -e '.mcp[\"repo-memory\"].environment.MCP_MEMORY_SQLITE_PATH == \"$NEW16\"' '$T16/opencode.json' && jq -e '.mcp.servers[\"repo-memory\"].environment.MCP_MEMORY_SQLITE_PATH == \"$NEW16\"' '$T16/zcode.json'"
+    bash -c "jq -e '.mcpServers[\"repo-memory\"].env.MCP_MEMORY_SQLITE_PATH == \"$NEW16\"' '$T16/.mcp.json' && jq -e '.mcp.servers[\"repo-memory\"].environment.MCP_MEMORY_SQLITE_PATH == \"$NEW16\"' '$T16/opencode.json' && jq -e '.mcp.servers[\"repo-memory\"].environment.MCP_MEMORY_SQLITE_PATH == \"$NEW16\"' '$T16/zcode.json'"
 expect "t16 git config pinned to new absolute path" \
     test "$(git -C "$T16" config --local aifiles.memory-db-path)" = "$NEW16"
 expect "t16 check in sync again with env set" \
@@ -564,9 +564,9 @@ T24=$BASE/t24; fresh t24
 expect "t24 alwaysLoad in primary" \
     bash -c "jq -e '.mcpServers.codegraph.alwaysLoad == true' '$T24/.mcp.json'"
 expect "t24 alwaysLoad converted into opencode + zcode" \
-    bash -c "jq -e '.mcp.codegraph.alwaysLoad == true' '$T24/opencode.json' && jq -e '.mcp.servers.codegraph.alwaysLoad == true' '$T24/zcode.json'"
+    bash -c "jq -e '.mcp.servers.codegraph.alwaysLoad == true' '$T24/opencode.json' && jq -e '.mcp.servers.codegraph.alwaysLoad == true' '$T24/zcode.json'"
 expect "t24 autoApprove still absent in secondaries" \
-    bash -c "jq -e '.mcp.codegraph | has(\"autoApprove\") | not' '$T24/opencode.json' && jq -e '.mcp.servers.codegraph | has(\"autoApprove\") | not' '$T24/zcode.json'"
+    bash -c "jq -e '.mcp.servers.codegraph | has(\"autoApprove\") | not' '$T24/opencode.json' && jq -e '.mcp.servers.codegraph | has(\"autoApprove\") | not' '$T24/zcode.json'"
 expect "t24 sync --check exit 0 when in sync" \
     bash -c "cd '$T24' && '$MCP' sync --check"
 jq 'del(.mcp.servers.codegraph.alwaysLoad)' "$T24/zcode.json" > "$BASE/z24.tmp" && mv "$BASE/z24.tmp" "$T24/zcode.json"
@@ -611,7 +611,7 @@ cat > "$T26/.mcp.json" <<'JSON'
 JSON
 cat > "$T26/opencode.json" <<'JSON'
 { "mcp": { "servers": { "repo-memory": { "type": "local", "command": ["memory","server"],
-  "environment": { "MCP_MEMORY_SQLITE_PATH": ".ai-files/memory.db" } } } }
+  "environment": { "MCP_MEMORY_SQLITE_PATH": ".ai-files/memory.db" } } } } }
 JSON
 # A previous setup run pins the then-current (repo-local) DB path:
 git -C "$T26" config --local aifiles.memory-db-path "$T26/.ai-files/memory.db"

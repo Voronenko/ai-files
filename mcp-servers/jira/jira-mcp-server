@@ -74,7 +74,7 @@ setup() {
         echo ".mcp.json (Claude Code / Kilo):"
         printf '{ "mcpServers": { "%s": { "type": "stdio", "command": "%s", "args": [] } } }\n\n' "$server" "$cmd"
         echo "opencode.json (opencode):"
-        printf '{ "mcp": { "%s": { "type": "local", "command": ["%s"], "enabled": true } } }\n\n' "$server" "$cmd"
+        printf '{ "mcp": { "servers": { "%s": { "type": "local", "command": ["%s"] } } }\n\n' "$server" "$cmd"
         echo "zcode.json (zcode):"
         printf '{ "mcp": { "servers": { "%s": { "type": "stdio", "command": "%s", "args": [], "enabled": true } } } }\n' "$server" "$cmd"
     fi

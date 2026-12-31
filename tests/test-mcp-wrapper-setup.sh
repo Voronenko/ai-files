@@ -98,7 +98,7 @@ done <<'PATS'
 .mcp.json (Claude Code / Kilo):
 { "mcpServers": { "mcp-server-wrapper": { "type": "stdio",
 opencode.json (opencode):
-{ "mcp": { "mcp-server-wrapper": { "type": "local",
+{ "mcp": { "servers": { "mcp-server-wrapper": { "type": "local",
 zcode.json (zcode):
 { "mcp": { "servers": { "mcp-server-wrapper": { "type": "stdio",
 PATS

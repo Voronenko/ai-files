@@ -176,6 +176,8 @@ ai-files mcp <command> [options]
 - `--dry-run` - Show what would be written without modifying files
 - `--` - End of options marker
 
+**Config shapes (OpenCode V2):** `.mcp.json` is the source of truth; `opencode.json` entries are written to `mcp.servers.<name>` — `{type:"local", command:[…], environment:{…}}` with **no `enabled`** (V2 reads `disabled`; a legacy `enabled:false` is migrated to `disabled:true`), `codemode` only when `false` (V2 default is `true`), and `protocol` carried from the primary. Legacy flat `mcp.<name>` entries (V1, deprecated) are migrated in place on the next `add`/`sync` and deleted. The built-in `repo-memory` registration carries **`protocol: "legacy"`**: OpenCode V2 probes every local server with the 2026-07-28 `server/discover` request, which classic stdio servers ignore — the probe stalls the handshake (measured 97.5 s vs ~2 s for a legacy `initialize`); `protocol: "legacy"` skips it. Two operational consequences worth knowing: a session created while a server is still connecting never gets its Code Mode catalog (`/reload` reconnects servers but does not rebuild an existing session's catalog — open a fresh session), and even with `legacy` the ~4 s connect exceeds the 2 s per-request wait, so the very first request of a brand-new session can start without the tools (later requests get them; `mcp.timeout.{startup,catalog,execution}` knobs exist if needed). Do not enable `pool` for repo-memory — its relative `MCP_MEMORY_SQLITE_PATH` is per-project and pooling would mix databases.
+
 **Examples:**
 
 Register built-in servers by name (writes all three configs):
