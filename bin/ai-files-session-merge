@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Merge workout session files from <import-dir>/sessions into <master-dir>/sessions.
+# Missing files are copied (cp -p); on a name clash the newer mtime wins.
+# Works when the master has no sessions/ yet (creates it). No memory.db involved.
+#
+# Usage: ai-files-session-merge <master-dir> <import-dir> [--dry-run]
+set -euo pipefail
+
+usage() {
+    echo "usage: ai-files-session-merge <master-dir> <import-dir> [--dry-run]" >&2
+    exit 1
+}
+
+dry_run=false
+master="" import=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dry-run) dry_run=true; shift ;;
+        -h|--help) usage ;;
+        *) if [[ -z "$master" ]]; then master="$1"
+           elif [[ -z "$import" ]]; then import="$1"
+           else usage; fi
+           shift ;;
+    esac
+done
+[[ -n "$master" && -n "$import" ]] || usage
+[[ -d "$master" ]] || { echo "ERROR: master dir not found: $master" >&2; exit 1; }
+[[ -d "$import" ]] || { echo "ERROR: import dir not found: $import" >&2; exit 1; }
+
+src="$import/sessions"
+dst="$master/sessions"
+if [[ ! -d "$src" ]]; then
+    echo "session-merge: no sessions dir on import side ($src) — nothing to merge."
+    exit 0
+fi
+if [[ -L "$dst" ]]; then
+    echo "ERROR: master sessions is a symlink ($dst -> $(readlink "$dst")) — refusing to merge into a link target." >&2
+    exit 1
+fi
+mkdir -p "$dst"
+
+shopt -s nullglob dotglob
+copied=0 kept=0
+for f in "$src"/*; do
+    [[ -f "$f" ]] || continue
+    name="${f##*/}"
+    d="$dst/$name"
+    # equal mtime counts as "kept" (-nt is strict)
+    if [[ -e "$d" && ! "$f" -nt "$d" ]]; then
+        kept=$((kept + 1))
+        continue
+    fi
+    if [[ "$dry_run" == "true" ]]; then
+        echo "would copy: $name"
+    else
+        cp -p "$f" "$d"
+    fi
+    copied=$((copied + 1))
+done
+
+verb="Copied"
+[[ "$dry_run" == "true" ]] && verb="Would copy"
+echo "session-merge: $verb $copied file(s), kept $kept (master newer or identical)."

@@ -247,7 +247,6 @@ TOOLS = [
     T("aider-desk", "install-aider-desk", "github", "hotovo/aider-desk",
       installed_fn=lambda: appimage_version(os.path.join(ROOT, "bin", "aider-desk-*AppImage"))),
     T("rtk", "install-rtk", "github", "rtk-ai/rtk", "rtk"),
-    T("reasonix", "install-cli-reasonix", "github", "esengine/DeepSeek-Reasonix", "reasonix"),
     T("agent-browser", "install-cli-agent-browser", "github", "vercel-labs/agent-browser", "agent-browser"),
     T("ardia", "install-cli-ardia", "github", "ardia-browser/plugins", "ardia",
       latest_fn=latest_ardia_cli),

@@ -1416,6 +1416,15 @@ install-cli-commandcode:
 	"$(HOME)/.nvm/versions/node/$(DEF_NODE)/bin/npm" install -g command-code
 	@$(MAKE) --no-print-directory _install-node-wrapper TOOL=commandcode NODE=$(DEF_NODE)
 
+# Installs ai-files statusline mod for Command Code (symlink into ~/.commandcode/mods).
+# Usage inside cmdc: /statusline to hide overlapping built-ins (keep legacy-mods on),
+# /ai-files-statusline to inspect values. Reload with /reload after updates.
+install-commandcode-statusline:
+	@mkdir -p "$(HOME)/.commandcode/mods"
+	@ln -sfr "$(PWD)/config/command-code/mods/ai-files-statusline.ts" "$(HOME)/.commandcode/mods/ai-files-statusline.ts"
+	@echo "✅ Installed $(HOME)/.commandcode/mods/ai-files-statusline.ts -> $(PWD)/config/command-code/mods/ai-files-statusline.ts"
+	@echo "   Next: restart cmdc or run /reload. Use /statusline to hide overlapping built-ins (keep mod output on)."
+
 install-grok-amd64:
 	@set -e; \
 	VERSION="$${VERSION:-$$(curl -fsSL https://x.ai/cli/stable)}"; \
@@ -1609,47 +1618,6 @@ graphify-disable-purge: _graphify-require
 	graphify uninstall --purge < /dev/null
 	@echo "✅ graphify disabled + graphify-out/ purged."
 
-install-cli-reasonix:
-	@set -euo pipefail; \
-	TAG="$$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
-		"https://github.com/esengine/DeepSeek-Reasonix/releases/latest" | sed -n 's#.*/releases/tag/##p')"; \
-	echo "Latest DeepSeek-Reasonix release: $$TAG"; \
-	BIN_DIR="$(CURDIR)/bin"; \
-	mkdir -p "$$BIN_DIR"; \
-	ARCHIVE="reasonix-linux-amd64.tar.gz"; \
-	URL="https://github.com/esengine/DeepSeek-Reasonix/releases/download/$$TAG/$$ARCHIVE"; \
-	echo "Downloading $$ARCHIVE from $$TAG..."; \
-	tmp="$$(mktemp -d)"; \
-	curl -fsSL "$$URL" -o "$$tmp/$$ARCHIVE"; \
-	tar -xzf "$$tmp/$$ARCHIVE" -C "$$tmp"; \
-	REASONIX_BIN="$$(find "$$tmp" -type f -name reasonix -print -quit)"; \
-	if [ -z "$$REASONIX_BIN" ]; then echo "ERROR: reasonix binary not found in $$ARCHIVE"; exit 1; fi; \
-	mv "$$REASONIX_BIN" "$$BIN_DIR/reasonix"; \
-	chmod +x "$$BIN_DIR/reasonix"; \
-	rm -rf "$$tmp"; \
-	echo "✅ Installed reasonix $$TAG to $$BIN_DIR/reasonix"
-
-# Ensure ~/.reasonix/config.toml is a symlink to ~/keyfiles/dotreasonix/config.toml.
-# If the config is absent, or is not a link pointing to the keyfiles copy, the
-# existing file is backed up to config.toml.bak and the link is (re)created.
-config-reasonix:
-	@set -euo pipefail; \
-	RZ_HOME="$(HOME)/.reasonix"; \
-	CONFIG="$$RZ_HOME/config.toml"; \
-	SOURCE="$(HOME)/keyfiles/dotreasonix/config.toml"; \
-	if [ -L "$$CONFIG" ] && [ "$$(readlink -f "$$CONFIG")" = "$$(readlink -f "$$SOURCE")" ]; then \
-		echo "✅ reasonix config already links to $$SOURCE"; \
-	elif [ -e "$$CONFIG" ] || [ -L "$$CONFIG" ]; then \
-		mv "$$CONFIG" "$$CONFIG.bak"; \
-		echo "Backed up previous config to $$CONFIG.bak"; \
-		ln -s "$$SOURCE" "$$CONFIG"; \
-		echo "✅ Created symlink: $$CONFIG -> $$SOURCE"; \
-	else \
-		mkdir -p "$$RZ_HOME"; \
-		ln -s "$$SOURCE" "$$CONFIG"; \
-		echo "✅ Created symlink: $$CONFIG -> $$SOURCE"; \
-	fi
-
 # OpenCode config files managed as symlinks: ~/.config/opencode/<name> -> ~/keyfiles/dotopencode/<name>.
 # Extend this list to manage additional files; the config-opencode target loops over it.
 # OMO (oh-my-opencode-slim) config is NOT here: it is versioned in this repo under
@@ -1658,7 +1626,7 @@ OPENCODE_CONFIG_FILES ?= opencode.jsonc tui.json
 
 # Ensure each file in ~/.config/opencode/ is a symlink to ~/keyfiles/dotopencode/<name>.
 # - If the keyfiles source exists: an existing target (file or wrong link) is backed
-#   up to <name>.bak, then linked (reasonix behavior).
+#   up to <name>.bak, then linked.
 # - If the keyfiles source is absent but a real file exists at the target: that file
 #   is MIGRATED into ~/keyfiles/dotopencode/<name> and linked back (first-run friendly).
 config-opencode:

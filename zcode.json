@@ -14,7 +14,8 @@
           "MCP_MEMORY_STORAGE_BACKEND": "sqlite_vec",
           "MCP_ALLOW_ANONYMOUS_ACCESS": "true",
           "PYTHONUNBUFFERED": "1"
-        }
+        },
+        "codemode": true
       },
       "codegraph": {
         "type": "stdio",
@@ -24,7 +25,8 @@
           "--mcp"
         ],
         "enabled": true,
-        "alwaysLoad": true
+        "alwaysLoad": true,
+        "codemode": false
       },
       "graphify": {
         "type": "stdio",
@@ -32,13 +34,15 @@
         "args": [
           "graphify-out/graph.json"
         ],
-        "enabled": true
+        "enabled": true,
+        "codemode": true
       },
       "ssh-manager": {
         "type": "stdio",
         "command": "mcp-ssh-manager",
         "args": [],
-        "enabled": true
+        "enabled": true,
+        "codemode": true
       }
     }
   }

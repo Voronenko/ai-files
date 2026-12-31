@@ -176,6 +176,8 @@ ai-files mcp <command> [options]
 - `--dry-run` - Show what would be written without modifying files
 - `--` - End of options marker
 
+**Config shapes (OpenCode V2):** `.mcp.json` is the source of truth; `opencode.json` entries are written to `mcp.servers.<name>` — `{type:"local", command:[…], environment:{…}}` with **no `enabled`** (V2 reads `disabled`; a legacy `enabled:false` is migrated to `disabled:true`), `codemode` only when `false` (V2 default is `true`), and `protocol` carried from the primary. Legacy flat `mcp.<name>` entries (V1, deprecated) are migrated in place on the next `add`/`sync` and deleted. The built-in `repo-memory` registration carries **`protocol: "legacy"`**: OpenCode V2 probes every local server with the 2026-07-28 `server/discover` request, which classic stdio servers ignore — the probe stalls the handshake (measured 97.5 s vs ~2 s for a legacy `initialize`); `protocol: "legacy"` skips it. Two operational consequences worth knowing: a session created while a server is still connecting never gets its Code Mode catalog (`/reload` reconnects servers but does not rebuild an existing session's catalog — open a fresh session), and even with `legacy` the ~4 s connect exceeds the 2 s per-request wait, so the very first request of a brand-new session can start without the tools (later requests get them; `mcp.timeout.{startup,catalog,execution}` knobs exist if needed). Do not enable `pool` for repo-memory — its relative `MCP_MEMORY_SQLITE_PATH` is per-project and pooling would mix databases.
+
 **Examples:**
 
 Register built-in servers by name (writes all three configs):
@@ -615,6 +617,26 @@ Walk through the steps as usual; at step 6 answer `y` to "Use shared memory DB +
 - re-pins `aifiles.memory-db-path` to the shared path so later setup runs stay quiet.
 
 Nothing is overridden: existing shared files always win, and answering `n` at the prompt leaves the repo fully per-repo. Run the same command in each sibling clone to adopt the shared state. Note: a global `MCP_MEMORY_SQLITE_PATH` env var outranks the shared path — unset it in this mode. Re-running is safe: an already-shared repo is detected and skipped.
+
+### ai-files doctor — drift detection between .ai-files/ and .ai-files-shared/
+
+Repos can drift half-into-both layouts: session remains + a memory db accumulating in a misplaced `.ai-files-shared/` *inside* the repo root while `.ai-files/` stays bare, configs pointing at a dead (often empty parent-level) shared path. `bin/ai-files-doctor [ROOT]` reports each anomaly with its resolution and recognizes the two legit layouts (clean per-repo; shared mode with the sessions symlink) as clean:
+
+- misplaced `.ai-files-shared/` inside the repo root,
+- configured `MCP_MEMORY_SQLITE_PATH` that doesn't resolve to an existing db (incl. stale duplicate config shapes `memory-path` can't see),
+- empty parent-level `.ai-files-shared/` orphan,
+- session files living outside `.ai-files/sessions/` in a shared dir the repo is wired to.
+
+`--fix` applies the resolution — **absorb** (default; fold everything into `.ai-files/`, repoint all configs via `ai-files mcp memory-path`, archive the misplaced dir as `.ai-files-shared.bak-<ts>`, remove an empty parent orphan) or **promote** (chosen automatically when the parent shared dir is already in use by sibling clones; fold everything *up* into `../.ai-files-shared/`, symlink `.ai-files/sessions`). `-y` for non-interactive runs, `--dry-run` to preview, `--absorb`/`--promote` to override the recommendation. Exit code 0 = clean, 1 = anomalies.
+
+Helpers used by the fix (fine to run by hand):
+
+```bash
+bin/ai-files-session-merge <master-dir> <import-dir> [--dry-run]  # merge sessions/, newer mtime wins
+bin/ai-files-memory-merge  <master-dir> <import-dir> [--dry-run] [--keep-roles]
+# hash-dedup memory merge + session copy; seeds master/memory.db from a snapshot
+# when the master has no db yet; --keep-roles never swaps destination roles
+```
 
 ### ai-files version
 

@@ -32,44 +32,44 @@
   },
   "lsp": true,
   "mcp": {
-    "repo-memory": {
-      "type": "local",
-      "command": [
-        "memory",
-        "server"
-      ],
-      "enabled": true,
-      "environment": {
-        "MCP_MEMORY_SQLITE_PATH": ".ai-files/memory.db",
-        "MCP_MEMORY_STORAGE_BACKEND": "sqlite_vec",
-        "MCP_ALLOW_ANONYMOUS_ACCESS": "true",
-        "PYTHONUNBUFFERED": "1"
+    "servers": {
+      "repo-memory": {
+        "type": "local",
+        "command": [
+          "memory",
+          "server"
+        ],
+        "environment": {
+          "MCP_MEMORY_SQLITE_PATH": ".ai-files/memory.db",
+          "MCP_MEMORY_STORAGE_BACKEND": "sqlite_vec",
+          "MCP_ALLOW_ANONYMOUS_ACCESS": "true",
+          "PYTHONUNBUFFERED": "1"
+        },
+        "protocol": "legacy"
+      },
+      "codegraph": {
+        "type": "local",
+        "command": [
+          "codegraph",
+          "serve",
+          "--mcp"
+        ],
+        "alwaysLoad": true,
+        "codemode": false
+      },
+      "graphify": {
+        "type": "local",
+        "command": [
+          "graphify-mcp",
+          "graphify-out/graph.json"
+        ]
+      },
+      "ssh-manager": {
+        "type": "local",
+        "command": [
+          "mcp-ssh-manager"
+        ]
       }
-    },
-    "codegraph": {
-      "type": "local",
-      "command": [
-        "codegraph",
-        "serve",
-        "--mcp"
-      ],
-      "enabled": true,
-      "alwaysLoad": true
-    },
-    "graphify": {
-      "type": "local",
-      "command": [
-        "graphify-mcp",
-        "graphify-out/graph.json"
-      ],
-      "enabled": true
-    },
-    "ssh-manager": {
-      "type": "local",
-      "command": [
-        "mcp-ssh-manager"
-      ],
-      "enabled": true
     }
   }
 }
