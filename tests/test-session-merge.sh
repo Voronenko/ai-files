@@ -2,7 +2,7 @@
 # Test suite for ai-files-session-merge.
 set -uo pipefail
 
-TOOL="${TOOL:-/home/slavko/ai-files/bin/ai-files-session-merge}"
+TOOL="${TOOL:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/bin/ai-files-session-merge}"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "PASS: $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
