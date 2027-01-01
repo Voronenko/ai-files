@@ -30,8 +30,11 @@ touch -d "2026-06-01" "$I/sessions/a.md"
 [[ "$(cat "$M/sessions/a.md")" == "a" ]] && ok "S2 newer import wins clash" || bad "S2 newer import wins clash"
 
 # S3: name clash, master newer -> kept
+# Pin the import into the fixed past rather than dating master into the
+# future: future dates expire (2027-01-01 is today) and break the suite
+# for good. "now" > 2026-06-01 holds forever, matching S2's style.
 echo "master-new" > "$M/sessions/b.md"
-touch -d "2027-01-01" "$M/sessions/b.md"
+touch -d "2026-06-01" "$I/sessions/b.md"
 OUT="$("$TOOL" "$M" "$I")"
 [[ "$(cat "$M/sessions/b.md")" == "master-new" ]] && ok "S3 newer master kept" || bad "S3 newer master kept"
 grep -q "kept 3" <<<"$OUT" && ok "S3 kept count reported" || bad "S3 kept count: $OUT"
