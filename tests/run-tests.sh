@@ -31,73 +31,73 @@ fresh() { # fresh <dir>
     git -C "$BASE/$1" init -q
 }
 
-echo "=== T1: fresh repo, built-in add writes all three configs ==="
+echo "=== mcp1: fresh repo, built-in add writes all three configs ==="
 T=$BASE/t1; fresh t1
 (cd "$T" && "$MCP" add repo-memory -y) >/dev/null 2>&1
 # Sentinels: jq-1.6 exits 0 on EMPTY input even with -e, so a truncated config
 # would make every content check vacuously green. Parse-check first.
-expect "t1 .mcp.json is valid JSON"     bash -c "jq -e . '$T/.mcp.json'      >/dev/null 2>&1"
-expect "t1 opencode.json is valid JSON" bash -c "jq -e . '$T/opencode.json'  >/dev/null 2>&1"
-expect "t1 zcode.json is valid JSON"    bash -c "jq -e . '$T/zcode.json'     >/dev/null 2>&1"
-expect "t1 .mcp.json created"            test -f "$T/.mcp.json"
-expect "t1 opencode.json created"        test -f "$T/opencode.json"
-expect "t1 zcode.json created"           test -f "$T/zcode.json"
-expect "t1 primary shape (type/command/env)" \
+expect "mcp1 .mcp.json is valid JSON"     bash -c "jq -e . '$T/.mcp.json'      >/dev/null 2>&1"
+expect "mcp1 opencode.json is valid JSON" bash -c "jq -e . '$T/opencode.json'  >/dev/null 2>&1"
+expect "mcp1 zcode.json is valid JSON"    bash -c "jq -e . '$T/zcode.json'     >/dev/null 2>&1"
+expect "mcp1 .mcp.json created"            test -f "$T/.mcp.json"
+expect "mcp1 opencode.json created"        test -f "$T/opencode.json"
+expect "mcp1 zcode.json created"           test -f "$T/zcode.json"
+expect "mcp1 primary shape (type/command/env)" \
     bash -c "jq -e '.mcpServers[\"repo-memory\"].type == \"stdio\" and .mcpServers[\"repo-memory\"].command == \"memory\" and (.mcpServers[\"repo-memory\"].args|join(\" \")) == \"server\"' '$T/.mcp.json'"
-expect "t1 sqlite default path in primary" \
+expect "mcp1 sqlite default path in primary" \
     bash -c "jq -e '.mcpServers[\"repo-memory\"].env.MCP_MEMORY_SQLITE_PATH == \".ai-files/memory.db\"' '$T/.mcp.json'"
-expect "t1 opencode V2 converted (mcp.servers + local + command array + environment)" \
+expect "mcp1 opencode V2 converted (mcp.servers + local + command array + environment)" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"].type == \"local\" and ((.mcp.servers[\"repo-memory\"].command)|join(\" \")) == \"memory server\" and .mcp.servers[\"repo-memory\"].environment.MCP_MEMORY_STORAGE_BACKEND == \"sqlite_vec\"' '$T/opencode.json'"
-expect "t1 opencode V2 no enabled field" \
+expect "mcp1 opencode V2 no enabled field" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"] | has(\"enabled\") | not' '$T/opencode.json'"
-expect "t1 opencode V2 protocol legacy for repo-memory" \
+expect "mcp1 opencode V2 protocol legacy for repo-memory" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"].protocol == \"legacy\"' '$T/opencode.json'"
-expect "t1 opencode V2 codemode omitted (default true)" \
+expect "mcp1 opencode V2 codemode omitted (default true)" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"] | has(\"codemode\") | not' '$T/opencode.json'"
-expect "t1 zcode converted (stdio + command scalar + environment)" \
+expect "mcp1 zcode converted (stdio + command scalar + environment)" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"].type == \"stdio\" and .mcp.servers[\"repo-memory\"].command == \"memory\" and (.mcp.servers[\"repo-memory\"].args|join(\" \")) == \"server\" and .mcp.servers[\"repo-memory\"].environment.PYTHONUNBUFFERED == \"1\"' '$T/zcode.json'"
-expect "t1 autoApprove present in primary" \
+expect "mcp1 autoApprove present in primary" \
     bash -c "jq -e '(.mcpServers[\"repo-memory\"].autoApprove | length) > 20' '$T/.mcp.json'"
-expect "t1 autoApprove absent in opencode" \
+expect "mcp1 autoApprove absent in opencode" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"] | has(\"autoApprove\") | not' '$T/opencode.json'"
-expect "t1 autoApprove absent in zcode" \
+expect "mcp1 autoApprove absent in zcode" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"] | has(\"autoApprove\") | not' '$T/zcode.json'"
 
-echo "=== T2: add-json + remove apply to all three files ==="
+echo "=== mcp2: add-json + remove apply to all three files ==="
 (cd "$T" && "$MCP" add-json sentry '{"transport":"http","url":"https://mcp.sentry.dev/mcp"}') >/dev/null 2>&1
-expect "t2 sentry in primary"   bash -c "jq -e '.mcpServers.sentry.url == \"https://mcp.sentry.dev/mcp\"' '$T/.mcp.json'"
-expect "t2 sentry in opencode (passthrough, V2 spot)" bash -c "jq -e '.mcp.servers.sentry.type == \"http\"' '$T/opencode.json'"
-expect "t2 sentry in zcode (passthrough)"    bash -c "jq -e '.mcp.servers.sentry.url == \"https://mcp.sentry.dev/mcp\"' '$T/zcode.json'"
+expect "mcp2 sentry in primary"   bash -c "jq -e '.mcpServers.sentry.url == \"https://mcp.sentry.dev/mcp\"' '$T/.mcp.json'"
+expect "mcp2 sentry in opencode (passthrough, V2 spot)" bash -c "jq -e '.mcp.servers.sentry.type == \"http\"' '$T/opencode.json'"
+expect "mcp2 sentry in zcode (passthrough)"    bash -c "jq -e '.mcp.servers.sentry.url == \"https://mcp.sentry.dev/mcp\"' '$T/zcode.json'"
 (cd "$T" && "$MCP" remove sentry -y) >/dev/null 2>&1
-expect "t2 sentry removed from primary"   bash -c "jq -e '.mcpServers.sentry == null' '$T/.mcp.json'"
-expect "t2 sentry removed from opencode"  bash -c "jq -e '.mcp.servers.sentry == null' '$T/opencode.json'"
-expect "t2 sentry removed from zcode"     bash -c "jq -e '.mcp.servers.sentry == null' '$T/zcode.json'"
-expect "t2 repo-memory still present everywhere" \
+expect "mcp2 sentry removed from primary"   bash -c "jq -e '.mcpServers.sentry == null' '$T/.mcp.json'"
+expect "mcp2 sentry removed from opencode"  bash -c "jq -e '.mcp.servers.sentry == null' '$T/opencode.json'"
+expect "mcp2 sentry removed from zcode"     bash -c "jq -e '.mcp.servers.sentry == null' '$T/zcode.json'"
+expect "mcp2 repo-memory still present everywhere" \
     bash -c "jq -e '.mcpServers[\"repo-memory\"] != null' '$T/.mcp.json' && jq -e '.mcp.servers[\"repo-memory\"] != null' '$T/opencode.json' && jq -e '.mcp.servers[\"repo-memory\"] != null' '$T/zcode.json'"
 
-echo "=== T3: drift detection via list + repair via sync ==="
+echo "=== mcp3: drift detection via list + repair via sync ==="
 jq 'del(.mcp.servers["repo-memory"])' "$T/zcode.json" > "$BASE/z.tmp" && mv "$BASE/z.tmp" "$T/zcode.json"
 LIST_OUT=$(cd "$T" && "$MCP" list)
 export LIST_OUT
-expect "t3 list marks repo-memory absent (-) in zcode column" \
+expect "mcp3 list marks repo-memory absent (-) in zcode column" \
     bash -c "printf '%s\n' \"\$LIST_OUT\" | awk '\$1==\"repo-memory\"{exit !(\$4==\"-\")}'"
 (cd "$T" && "$MCP" sync -y) >/dev/null 2>&1
-expect "t3 sync restores zcode entry" \
+expect "mcp3 sync restores zcode entry" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"].command == \"memory\"' '$T/zcode.json'"
 LIST_OUT=$(cd "$T" && "$MCP" list)
 export LIST_OUT
-expect "t3 list now fully in sync for repo-memory" \
+expect "mcp3 list now fully in sync for repo-memory" \
     bash -c "printf '%s\n' \"\$LIST_OUT\" | awk '\$1==\"repo-memory\"{exit !(\$4==\"\xe2\x9c\x93\")}'"
 
-echo "=== T4: secondary-only servers reported, untouched by sync ==="
+echo "=== mcp4: secondary-only servers reported, untouched by sync ==="
 jq '.mcp += {"servers":{"extra-z":{"type":"stdio","command":"foo","args":[],"enabled":true}}}' "$T/zcode.json" > "$BASE/z.tmp" && mv "$BASE/z.tmp" "$T/zcode.json"
 SYNC_OUT=$(cd "$T" && "$MCP" sync -y)
 export SYNC_OUT
-expect "t4 sync reports extra-z but keeps it" \
+expect "mcp4 sync reports extra-z but keeps it" \
     bash -c "printf '%s\n' \"\$SYNC_OUT\" | grep -q 'extra-z' && jq -e '.mcp.servers[\"extra-z\"].command == \"foo\"' '$T/zcode.json'"
 (cd "$T" && "$MCP" remove extra-z -y) >/dev/null 2>&1
 
-echo "=== T5: sibling keys preserved in pre-populated opencode.json ==="
+echo "=== mcp5: sibling keys preserved in pre-populated opencode.json ==="
 cat > "$T/opencode.json" <<'JSON'
 {
   "$schema": "https://opencode.ai/config.json",
@@ -107,29 +107,29 @@ cat > "$T/opencode.json" <<'JSON'
 }
 JSON
 (cd "$T" && "$MCP" add ssh-manager -y) >/dev/null 2>&1
-expect "t5 permission preserved"  bash -c "jq -e '.permission.bash[\"git status\"] == \"allow\"' '$T/opencode.json'"
-expect "t5 lsp preserved"         bash -c "jq -e '.lsp == true' '$T/opencode.json'"
-expect "t5 ssh-manager added to all three" \
+expect "mcp5 permission preserved"  bash -c "jq -e '.permission.bash[\"git status\"] == \"allow\"' '$T/opencode.json'"
+expect "mcp5 lsp preserved"         bash -c "jq -e '.lsp == true' '$T/opencode.json'"
+expect "mcp5 ssh-manager added to all three" \
     bash -c "jq -e '.mcpServers[\"ssh-manager\"].command == \"mcp-ssh-manager\"' '$T/.mcp.json' && jq -e '.mcp.servers[\"ssh-manager\"].type == \"local\"' '$T/opencode.json' && jq -e '.mcp.servers[\"ssh-manager\"].command == \"mcp-ssh-manager\"' '$T/zcode.json'"
 
-echo "=== T6: non-nested shared-memory is a no-op ==="
+echo "=== mcp6: non-nested shared-memory is a no-op ==="
 (cd "$T" && "$MCP" shared-memory) >/dev/null 2>&1
-expect "t6 non-nested exits 0" test $? -eq 0
+expect "mcp6 non-nested exits 0" test $? -eq 0
 (cd "$T" && "$MCP" shared-memory --check) >/dev/null 2>&1
-expect "t6 --check exits 1 when not nested" test $? -eq 1
+expect "mcp6 --check exits 1 when not nested" test $? -eq 1
 
-echo "=== T7: nested checkout registers directly on shared DB ==="
+echo "=== mcp7: nested checkout registers directly on shared DB ==="
 NEST=$BASE/premapp-backend/premapp-backend
 mkdir -p "$NEST"
 git -C "$NEST" init -q
 (cd "$NEST" && "$MCP" add repo-memory -y) >/dev/null 2>&1
-expect "t7 shared dir created under parent" test -d "$BASE/premapp-backend/.ai-files-shared"
-expect "t7 primary uses shared path" \
+expect "mcp7 shared dir created under parent" test -d "$BASE/premapp-backend/.ai-files-shared"
+expect "mcp7 primary uses shared path" \
     bash -c "jq -e '.mcpServers[\"repo-memory\"].env.MCP_MEMORY_SQLITE_PATH == \"../.ai-files-shared/memory.db\"' '$NEST/.mcp.json'"
-expect "t7 opencode uses shared path" \
+expect "mcp7 opencode uses shared path" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"].environment.MCP_MEMORY_SQLITE_PATH == \"../.ai-files-shared/memory.db\"' '$NEST/opencode.json'"
 
-echo "=== T8: migration rewrites legacy default paths + copies db (<repo>/<clone> via remote) ==="
+echo "=== mcp8: migration rewrites legacy default paths + copies db (<repo>/<clone> via remote) ==="
 T8=$BASE/premapp-backend/mig-repo
 mkdir -p "$T8"
 git -C "$T8" init -q
@@ -153,52 +153,52 @@ JSON
 # With sqlite3 available the migration snapshots through sqlite (garbage
 # fixture becomes a valid empty db); raw-copy only happens without sqlite3.
 if command -v sqlite3 >/dev/null 2>&1; then
-    expect "t8 shared db is a valid sqlite snapshot" \
+    expect "mcp8 shared db is a valid sqlite snapshot" \
         bash -c "sqlite3 '$BASE/premapp-backend/.ai-files-shared/memory.db' 'SELECT 1;' >/dev/null 2>&1"
 else
-    expect "t8 db copied into shared folder (raw fallback)" \
+    expect "mcp8 db copied into shared folder (raw fallback)" \
         cmp -s "$T8/.ai-files/memory.db" "$BASE/premapp-backend/.ai-files-shared/memory.db"
 fi
-expect "t8 primary rewritten" \
+expect "mcp8 primary rewritten" \
     bash -c "jq -e '.mcpServers[\"repo-memory\"].env.MCP_MEMORY_SQLITE_PATH == \"../.ai-files-shared/memory.db\"' '$T8/.mcp.json'"
-expect "t8 opencode rewritten" \
+expect "mcp8 opencode rewritten" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"].environment.MCP_MEMORY_SQLITE_PATH == \"../.ai-files-shared/memory.db\"' '$T8/opencode.json'"
-expect "t8 custom zcode path untouched" \
+expect "mcp8 custom zcode path untouched" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"].environment.MCP_MEMORY_SQLITE_PATH == \"custom/memory.db\"' '$T8/zcode.json'"
 
-echo "=== T8b: mismatched remote name is NOT a nested checkout ==="
+echo "=== mcp8b: mismatched remote name is NOT a nested checkout ==="
 T8B=$BASE/unrelated-app/any-clone
 mkdir -p "$T8B"
 git -C "$T8B" init -q
 git -C "$T8B" remote add origin https://example.com/org/other-app.git
 (cd "$T8B" && "$MCP" shared-memory) >/dev/null 2>&1
-expect "t8b mismatched remote: no-op exit 0" test $? -eq 0
+expect "mcp8b mismatched remote: no-op exit 0" test $? -eq 0
 (cd "$T8B" && "$MCP" shared-memory --check) >/dev/null 2>&1
-expect "t8b --check exits 1 when remote differs from parent dir" test $? -eq 1
+expect "mcp8b --check exits 1 when remote differs from parent dir" test $? -eq 1
 
-echo "=== T9: unknown bare name rejected with hint ==="
+echo "=== mcp9: unknown bare name rejected with hint ==="
 OUT=$(cd "$T" && "$MCP" add nope 2>&1)
-expect "t9 unknown name fails" bash -c "cd '$T' && '$MCP' add nope >/dev/null 2>&1; test \$? -ne 0"
-echo "$OUT" | grep -q "Known servers registrable by name" || bad "t9 error message mentions known names"
+expect "mcp9 unknown name fails" bash -c "cd '$T' && '$MCP' add nope >/dev/null 2>&1; test \$? -ne 0"
+echo "$OUT" | grep -q "Known servers registrable by name" || bad "mcp9 error message mentions known names"
 
-echo "=== T11: custom servers via full 'add --transport' CLI (parser regression) ==="
+echo "=== mcp11: custom servers via full 'add --transport' CLI (parser regression) ==="
 T11=$BASE/t11; fresh t11
 timeout 10 bash -c "cd '$T11' && '$MCP' add --transport http sentry https://mcp.sentry.dev/mcp -y" >/dev/null 2>&1
 RC=$?
-expect "t11 http add terminates (no parser infinite loop) and exits 0" test $RC -eq 0
-expect "t11 http entry in all three configs" \
+expect "mcp11 http add terminates (no parser infinite loop) and exits 0" test $RC -eq 0
+expect "mcp11 http entry in all three configs" \
     bash -c "jq -e '.mcpServers.sentry.type == \"http\"' '$T11/.mcp.json' && jq -e '.mcp.servers.sentry.url == \"https://mcp.sentry.dev/mcp\"' '$T11/opencode.json' && jq -e '.mcp.servers.sentry.url == \"https://mcp.sentry.dev/mcp\"' '$T11/zcode.json'"
 (cd "$T11" && "$MCP" add --transport stdio git --env TOKEN=AA -- npx -y git-mcp-server) >/dev/null 2>&1
-expect "t11 stdio entry with env + args in primary" \
+expect "mcp11 stdio entry with env + args in primary" \
     bash -c "jq -e '.mcpServers.git.command == \"npx\" and (.mcpServers.git.args|join(\" \")) == \"-y git-mcp-server\" and .mcpServers.git.env.TOKEN == \"AA\"' '$T11/.mcp.json'"
-expect "t11 stdio entry converted in zcode (env -> environment)" \
+expect "mcp11 stdio entry converted in zcode (env -> environment)" \
     bash -c "jq -e '.mcp.servers.git.command == \"npx\" and (.mcp.servers.git.args|length) == 2 and .mcp.servers.git.environment.TOKEN == \"AA\"' '$T11/zcode.json'"
 LIST_OUT=$(cd "$T11" && "$MCP" list)
 export LIST_OUT
-expect "t11 list shows both servers fully in sync" \
+expect "mcp11 list shows both servers fully in sync" \
     bash -c "printf '%s\n' \"\$LIST_OUT\" | awk '\$1==\"git\"{exit !(\$2==\"\xe2\x9c\x93\" && \$3==\"\xe2\x9c\x93\" && \$4==\"\xe2\x9c\x93\")}' && printf '%s\n' \"\$LIST_OUT\" | awk '\$1==\"sentry\"{exit !(\$4==\"\xe2\x9c\x93\")}'"
 
-echo "=== T10: ai-files-setup smoke run ([6/7] step present, completes cleanly) ==="
+echo "=== mcp10: ai-files-setup smoke run ([6/7] step present, completes cleanly) ==="
 # Shim `ai-files` onto PATH pointing at the WORKTREE dispatcher, so setup's
 # run_ai_files probes (mcp known/has/list) exercise these scripts, not an
 # older installed copy.
@@ -209,68 +209,68 @@ mkdir -p "$TS/.ai-files"   # skip heavy bootstrap step
 SETUP_OUT=$(cd "$TS" && PATH="$SHIM:$PATH" "$SETUP" </dev/null 2>&1)
 RC=$?
 export SETUP_OUT
-expect "t10 setup exits 0" test $RC -eq 0
-if printf '%s' "$SETUP_OUT" | grep -q '\[6/7\]'; then ok "t10 [6/7] label printed"; else bad "t10 [6/7] label printed"; fi
+expect "mcp10 setup exits 0" test $RC -eq 0
+if printf '%s' "$SETUP_OUT" | grep -q '\[6/7\]'; then ok "mcp10 [6/7] label printed"; else bad "mcp10 [6/7] label printed"; fi
 # read -p prompts are suppressed without a tty, so assert on step6's analysis output:
-if printf '%s' "$SETUP_OUT" | grep -q 'bootstraps the MCP config files'; then ok "t10 step6 analysis shown (.mcp.json absent)"; else bad "t10 step6 analysis shown (.mcp.json absent)"; fi
-expect "t10 catalog probe via mcp known succeeded" bash -c "! printf '%s' \"\$SETUP_OUT\" | grep -q 'Cannot query known MCP servers'"
-if printf '%s' "$SETUP_OUT" | grep -q '\[7/7\]'; then ok "t10 [7/7] label printed"; else bad "t10 [7/7] label printed"; fi
-expect "t10 declining everything left configs untracked-safe" test ! -f "$TS/.mcp.json"
+if printf '%s' "$SETUP_OUT" | grep -q 'bootstraps the MCP config files'; then ok "mcp10 step6 analysis shown (.mcp.json absent)"; else bad "mcp10 step6 analysis shown (.mcp.json absent)"; fi
+expect "mcp10 catalog probe via mcp known succeeded" bash -c "! printf '%s' \"\$SETUP_OUT\" | grep -q 'Cannot query known MCP servers'"
+if printf '%s' "$SETUP_OUT" | grep -q '\[7/7\]'; then ok "mcp10 [7/7] label printed"; else bad "mcp10 [7/7] label printed"; fi
+expect "mcp10 declining everything left configs untracked-safe" test ! -f "$TS/.mcp.json"
 
-echo "=== T12: re-sync preserves secondary disabled flag (V2) ==="
+echo "=== mcp12: re-sync preserves secondary disabled flag (V2) ==="
 T12=$BASE/t12; fresh t12
 (cd "$T12" && "$MCP" add repo-memory -y) >/dev/null 2>&1
 jq '.mcp.servers["repo-memory"].disabled = true | .mcp.servers["repo-memory"].command = ["stale-cmd"]' \
     "$T12/opencode.json" > "$BASE/o.tmp" && mv "$BASE/o.tmp" "$T12/opencode.json"
 (cd "$T12" && "$MCP" sync -y) >/dev/null 2>&1
-expect "t12 disabled:true preserved after drift repair" \
+expect "mcp12 disabled:true preserved after drift repair" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"].disabled == true' '$T12/opencode.json'"
-expect "t12 stale command regenerated" \
+expect "mcp12 stale command regenerated" \
     bash -c "jq -e '(.mcp.servers[\"repo-memory\"].command)|join(\" \") == \"memory server\"' '$T12/opencode.json'"
 SYNC12=$(cd "$T12" && "$MCP" sync -y)
 export SYNC12
-expect "t12 no churn: second sync reports in-sync despite disabled diff" \
+expect "mcp12 no churn: second sync reports in-sync despite disabled diff" \
     bash -c "printf '%s' \"\$SYNC12\" | grep -q 'already in sync'"
 
-echo "=== T12b: legacy flat enabled:false migrates to V2 disabled:true ==="
+echo "=== mcp12b: legacy flat enabled:false migrates to V2 disabled:true ==="
 T12B=$BASE/t12b; fresh t12b
 (cd "$T12B" && "$MCP" add repo-memory -y) >/dev/null 2>&1
 # downgrade opencode.json to the legacy flat V1 shape with enabled:false
 jq '{schema: .["$schema"], mcp: {("repo-memory"): (.mcp.servers["repo-memory"] + {enabled: false} | del(.protocol))}} | {("$schema"): .schema, mcp: .mcp}' \
     "$T12B/opencode.json" > "$BASE/o.tmp" && mv "$BASE/o.tmp" "$T12B/opencode.json"
-expect "t12b fixture is legacy flat" \
+expect "mcp12b fixture is legacy flat" \
     bash -c "jq -e '.mcp[\"repo-memory\"].enabled == false and .mcp.servers == null' '$T12B/opencode.json'"
 (cd "$T12B" && "$MCP" sync -y) >/dev/null 2>&1
-expect "t12b legacy enabled:false translated to V2 disabled:true" \
+expect "mcp12b legacy enabled:false translated to V2 disabled:true" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"].disabled == true' '$T12B/opencode.json'"
-expect "t12b flat entry deleted (migration)" \
+expect "mcp12b flat entry deleted (migration)" \
     bash -c "jq -e '.mcp[\"repo-memory\"] == null and .mcp.servers[\"repo-memory\"] != null' '$T12B/opencode.json'"
 
-echo "=== T13: remove asks for confirmation (-y bypasses) ==="
+echo "=== mcp13: remove asks for confirmation (-y bypasses) ==="
 T13=$BASE/t13; fresh t13
 (cd "$T13" && "$MCP" add ssh-manager -y) >/dev/null 2>&1
 printf 'n\n' | (cd "$T13" && "$MCP" remove ssh-manager) >/dev/null 2>&1
-expect "t13 answering no aborts removal everywhere" \
+expect "mcp13 answering no aborts removal everywhere" \
     bash -c "jq -e '.mcpServers[\"ssh-manager\"] != null' '$T13/.mcp.json' && jq -e '.mcp.servers[\"ssh-manager\"] != null' '$T13/opencode.json'"
 (cd "$T13" && "$MCP" remove ssh-manager --dry-run) >/dev/null 2>&1
-expect "t13 dry-run removal touches nothing" \
+expect "mcp13 dry-run removal touches nothing" \
     bash -c "jq -e '.mcpServers[\"ssh-manager\"] != null' '$T13/.mcp.json'"
 (cd "$T13" && "$MCP" remove ssh-manager -y) >/dev/null 2>&1
-expect "t13 -y removes from all three" \
+expect "mcp13 -y removes from all three" \
     bash -c "jq -e '.mcpServers[\"ssh-manager\"] == null' '$T13/.mcp.json' && jq -e '.mcp.servers[\"ssh-manager\"] == null' '$T13/opencode.json' && jq -e '.mcp.servers[\"ssh-manager\"] == null' '$T13/zcode.json'"
 
-echo "=== T14: pre-flight validation blocks partial multi-file updates ==="
+echo "=== mcp14: pre-flight validation blocks partial multi-file updates ==="
 T14=$BASE/t14; fresh t14
 printf '{ this is not json' > "$T14/opencode.json"
 (cd "$T14" && "$MCP" add ssh-manager -y) >/dev/null 2>&1
-expect "t14 invalid secondary fails the whole add" test $? -ne 0
-expect "t14 primary untouched by failed add" test ! -f "$T14/.mcp.json"
+expect "mcp14 invalid secondary fails the whole add" test $? -ne 0
+expect "mcp14 primary untouched by failed add" test ! -f "$T14/.mcp.json"
 printf '{ "$schema": "https://opencode.ai/config.json", "mcp": {} }\n' > "$T14/opencode.json"
 (cd "$T14" && "$MCP" add ssh-manager -y) >/dev/null 2>&1
-expect "t14 succeeds once secondary is valid" \
+expect "mcp14 succeeds once secondary is valid" \
     bash -c "jq -e '.mcpServers[\"ssh-manager\"] != null' '$T14/.mcp.json' && jq -e '.mcp.servers[\"ssh-manager\"] != null' '$T14/opencode.json'"
 
-echo "=== T15: db migration snapshot opens as valid sqlite with data ==="
+echo "=== mcp15: db migration snapshot opens as valid sqlite with data ==="
 # Isolated <repo>/<clone> pair (parent named after the repo per the detection
 # rule) so this fixture owns its own .ai-files-shared.
 TSQL=$BASE/otherapp/clone-one
@@ -282,36 +282,36 @@ if command -v sqlite3 >/dev/null 2>&1; then
     (cd "$TSQL" && "$MCP" shared-memory -y) >/dev/null 2>&1
     SHARED_DB="$BASE/otherapp/.ai-files-shared/memory.db"
     ROW=$(sqlite3 "$SHARED_DB" "SELECT content FROM memories WHERE content='migration-marker';" 2>/dev/null)
-    expect "t15 migrated db is consistent sqlite containing data" test "$ROW" = "migration-marker"
-    expect "t15 no -shm/-wal copied alongside snapshot" bash -c "test ! -f '$SHARED_DB-shm' && test ! -f '$SHARED_DB-wal'"
+    expect "mcp15 migrated db is consistent sqlite containing data" test "$ROW" = "migration-marker"
+    expect "mcp15 no -shm/-wal copied alongside snapshot" bash -c "test ! -f '$SHARED_DB-shm' && test ! -f '$SHARED_DB-wal'"
 else
-    echo "SKIP t15 (sqlite3 unavailable)"
+    echo "SKIP mcp15 (sqlite3 unavailable)"
 fi
 
-echo "=== T16: memory-path env-driven rewrite + git-config pin ==="
+echo "=== mcp16: memory-path env-driven rewrite + git-config pin ==="
 T16=$BASE/t16; fresh t16
 (cd "$T16" && "$MCP" add repo-memory -y) >/dev/null 2>&1
-expect "t16 first check in sync (primary adopted as canonical)" \
+expect "mcp16 first check in sync (primary adopted as canonical)" \
     bash -c "cd '$T16' && '$MCP' memory-path --check"
 # --check never writes; a plain run seeds aifiles.memory-db-path silently
 (cd "$T16" && "$MCP" memory-path -y) >/dev/null 2>&1
-expect "t16 git config seeded to absolute default path" \
+expect "mcp16 git config seeded to absolute default path" \
     test "$(git -C "$T16" config --local aifiles.memory-db-path)" = "$T16/.ai-files/memory.db"
 NEW16="$T16/shared/memory2.db"
-expect "t16 check exits 1 when env var points elsewhere" \
+expect "mcp16 check exits 1 when env var points elsewhere" \
     bash -c "cd '$T16' && MCP_MEMORY_SQLITE_PATH='$NEW16' '$MCP' memory-path --check >/dev/null 2>&1; test \$? -eq 1"
 mkdir -p "$T16/shared"
 (cd "$T16" && MCP_MEMORY_SQLITE_PATH="$NEW16" "$MCP" memory-path -y) >/dev/null 2>&1
-expect "t16 all three configs rewritten to env path" \
+expect "mcp16 all three configs rewritten to env path" \
     bash -c "jq -e '.mcpServers[\"repo-memory\"].env.MCP_MEMORY_SQLITE_PATH == \"$NEW16\"' '$T16/.mcp.json' && jq -e '.mcp.servers[\"repo-memory\"].environment.MCP_MEMORY_SQLITE_PATH == \"$NEW16\"' '$T16/opencode.json' && jq -e '.mcp.servers[\"repo-memory\"].environment.MCP_MEMORY_SQLITE_PATH == \"$NEW16\"' '$T16/zcode.json'"
-expect "t16 git config pinned to new absolute path" \
+expect "mcp16 git config pinned to new absolute path" \
     test "$(git -C "$T16" config --local aifiles.memory-db-path)" = "$NEW16"
-expect "t16 check in sync again with env set" \
+expect "mcp16 check in sync again with env set" \
     bash -c "cd '$T16' && MCP_MEMORY_SQLITE_PATH='$NEW16' '$MCP' memory-path --check"
-expect "t16 relative env value compares equivalent (no spurious drift)" \
+expect "mcp16 relative env value compares equivalent (no spurious drift)" \
     bash -c "cd '$T16' && MCP_MEMORY_SQLITE_PATH='shared/memory2.db' '$MCP' memory-path --check"
 
-echo "=== T17: memory-path repairs drift from stored value (no env) ==="
+echo "=== mcp17: memory-path repairs drift from stored value (no env) ==="
 T17=$BASE/t17; fresh t17
 (cd "$T17" && "$MCP" add repo-memory -y) >/dev/null 2>&1
 NEW17="$T17/shared/new.db"
@@ -319,11 +319,11 @@ NEW17="$T17/shared/new.db"
 jq '.mcp.servers["repo-memory"].environment.MCP_MEMORY_SQLITE_PATH = ".ai-files/memory.db"' \
     "$T17/zcode.json" > "$BASE/z17.tmp" && mv "$BASE/z17.tmp" "$T17/zcode.json"
 (cd "$T17" && "$MCP" memory-path --check) >/dev/null 2>&1
-expect "t17 --check detects drift without env var" test $? -eq 1
+expect "mcp17 --check detects drift without env var" test $? -eq 1
 (cd "$T17" && "$MCP" memory-path -y) >/dev/null 2>&1
-expect "t17 drifted zcode restored to stored path" \
+expect "mcp17 drifted zcode restored to stored path" \
     bash -c "jq -e '.mcp.servers[\"repo-memory\"].environment.MCP_MEMORY_SQLITE_PATH == \"$NEW17\"' '$T17/zcode.json'"
-expect "t17 back in sync" bash -c "cd '$T17' && '$MCP' memory-path --check"
+expect "mcp17 back in sync" bash -c "cd '$T17' && '$MCP' memory-path --check"
 
 # --- shared fixtures for memory-import tests ---------------------------------
 # MEMFIX builds minimal mcp-memory-service-shaped DBs (memories + graph +
@@ -381,7 +381,7 @@ qdb() { # qdb <db> <sql> -> first column of first row
 print(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone()[0])' "$1" "$2" 2>/dev/null
 }
 
-echo "=== T18: import offered+run when path changes and both DBs exist ==="
+echo "=== mcp18: import offered+run when path changes and both DBs exist ==="
 T18=$BASE/t18; fresh t18
 (cd "$T18" && "$MCP" add repo-memory -y) >/dev/null 2>&1
 mkdir -p "$T18/.ai-files"
@@ -394,23 +394,23 @@ python3 "$MEMFIX" "$OLD18" \
 python3 "$MEMFIX" "$NEW18" \
     '[["shared memory","dest"],["gamma memory three","dest"]]' '[]' '[]'
 (cd "$T18" && AIFILES_MEMIMPORT_REEXEC=1 MCP_MEMORY_SQLITE_PATH="$NEW18" "$MCP" memory-path -y) >/dev/null 2>&1
-expect "t18 path change executed cleanly" test $? -eq 0
-expect "t18 dedup held: 3 memories in target" \
+expect "mcp18 path change executed cleanly" test $? -eq 0
+expect "mcp18 dedup held: 3 memories in target" \
     test "$(qdb "$NEW18" 'SELECT count(*) FROM memories')" = "3"
 TAGS18=$(qdb "$NEW18" "SELECT tags FROM memories WHERE content='alpha memory one'")
-if printf '%s' "$TAGS18" | grep -q 'imported:'; then ok "t18 provenance tag on imported row"; else bad "t18 provenance tag on imported row ($TAGS18)"; fi
+if printf '%s' "$TAGS18" | grep -q 'imported:'; then ok "mcp18 provenance tag on imported row"; else bad "mcp18 provenance tag on imported row ($TAGS18)"; fi
 META18=$(qdb "$NEW18" "SELECT metadata FROM memories WHERE content='alpha memory one'")
-if printf '%s' "$META18" | grep -q 'merge_id'; then ok "t18 merge_id recorded in metadata"; else bad "t18 merge_id recorded in metadata ($META18)"; fi
-expect "t18 complete edge merged, dangling skipped" \
+if printf '%s' "$META18" | grep -q 'merge_id'; then ok "mcp18 merge_id recorded in metadata"; else bad "mcp18 merge_id recorded in metadata ($META18)"; fi
+expect "mcp18 complete edge merged, dangling skipped" \
     test "$(qdb "$NEW18" 'SELECT count(*) FROM memory_graph')" = "1"
-expect "t18 belief merged" \
+expect "mcp18 belief merged" \
     test "$(qdb "$NEW18" 'SELECT count(*) FROM beliefs')" = "1"
 FTS18=$(qdb "$NEW18" "SELECT count(*) FROM memory_content_fts WHERE memory_content_fts MATCH 'alpha'")
-expect "t18 FTS index covers imported content" test "$FTS18" -ge 1
-expect "t18 configs now use the new path" \
+expect "mcp18 FTS index covers imported content" test "$FTS18" -ge 1
+expect "mcp18 configs now use the new path" \
     bash -c "jq -e '.mcpServers[\"repo-memory\"].env.MCP_MEMORY_SQLITE_PATH == \"$NEW18\"' '$T18/.mcp.json'"
 
-echo "=== T19: standalone memory-import (dry-run default, --execute, errors) ==="
+echo "=== mcp19: standalone memory-import (dry-run default, --execute, errors) ==="
 T19=$BASE/t19; fresh t19
 (cd "$T19" && "$MCP" add repo-memory -y) >/dev/null 2>&1
 mkdir -p "$T19/.ai-files"
@@ -419,35 +419,35 @@ python3 "$MEMFIX" "$S19" '[["one","a"],["two","a"]]' '[["one","two"]]' '[]'
 python3 "$MEMFIX" "$D19" '[["two","b"],["three","b"]]' '[]' '[]'
 python3 "$MEMFIX" "$T19/.ai-files/memory.db" '[["nine","n"]]' '[]' '[]'
 OUT19=$( (cd "$T19" && AIFILES_MEMIMPORT_REEXEC=1 "$MCP" memory-import "$S19" "$D19") 2>&1)
-if printf '%s' "$OUT19" | grep -q 'DRY-RUN'; then ok "t19 default run is a dry-run"; else bad "t19 default run is a dry-run"; fi
-expect "t19 dry-run left target unchanged" \
+if printf '%s' "$OUT19" | grep -q 'DRY-RUN'; then ok "mcp19 default run is a dry-run"; else bad "mcp19 default run is a dry-run"; fi
+expect "mcp19 dry-run left target unchanged" \
     test "$(qdb "$D19" 'SELECT count(*) FROM memories')" = "2"
 (cd "$T19" && AIFILES_MEMIMPORT_REEXEC=1 "$MCP" memory-import "$S19" "$D19" --execute) >/dev/null 2>&1
-expect "t19 execute merged with dedup" \
+expect "mcp19 execute merged with dedup" \
     test "$(qdb "$D19" 'SELECT count(*) FROM memories')" = "3"
 (cd "$T19" && AIFILES_MEMIMPORT_REEXEC=1 "$MCP" memory-import "$S19" --execute) >/dev/null 2>&1
-expect "t19 omitted target defaults to configured DB path" \
+expect "mcp19 omitted target defaults to configured DB path" \
     test "$(qdb "$T19/.ai-files/memory.db" 'SELECT count(*) FROM memories')" = "3"
-expect_fail "t19 missing source fails" \
+expect_fail "mcp19 missing source fails" \
     bash -c "cd '$T19' && AIFILES_MEMIMPORT_REEXEC=1 '$MCP' memory-import '$BASE/no-such.db' '$D19'"
-expect_fail "t19 missing target fails" \
+expect_fail "mcp19 missing target fails" \
     bash -c "cd '$T19' && AIFILES_MEMIMPORT_REEXEC=1 '$MCP' memory-import '$S19' '$BASE/no-target.db'"
 
-echo "=== T20: aifiles.memory-db-path managed via ai-files-config ==="
+echo "=== mcp20: aifiles.memory-db-path managed via ai-files-config ==="
 T20=$BASE/t20; fresh t20
 CFG="$REPO_ROOT/bin/ai-files-config"
 (cd "$T20" && "$CFG" set memory-db-path /tmp/x.db) >/dev/null 2>&1
-expect "t20 set memory-db-path" \
+expect "mcp20 set memory-db-path" \
     test "$(git -C "$T20" config --local aifiles.memory-db-path)" = "/tmp/x.db"
-expect "t20 get memory-db-path" \
+expect "mcp20 get memory-db-path" \
     bash -c "cd '$T20' && '$CFG' get memory-db-path | grep -q '/tmp/x.db'"
 (cd "$T20" && "$CFG" unset memory-db-path) >/dev/null 2>&1
-expect "t20 unset clears key" \
+expect "mcp20 unset clears key" \
     test -z "$(git -C "$T20" config --local aifiles.memory-db-path 2>/dev/null || true)"
-expect_fail "t20 unknown key still rejected" \
+expect_fail "mcp20 unknown key still rejected" \
     bash -c "cd '$T20' && '$CFG' set bogus-key v"
 
-echo "=== T21: ai-files-setup realigns via memory-path (drift prompt, decline-safe) ==="
+echo "=== mcp21: ai-files-setup realigns via memory-path (drift prompt, decline-safe) ==="
 T21=$BASE/t21; fresh t21
 mkdir -p "$T21/.ai-files"
 (cd "$T21" && PATH="$SHIM:$PATH" "$MCP" add repo-memory -y) >/dev/null 2>&1
@@ -459,20 +459,20 @@ SETUP_OUT21=$( (cd "$T21" && PATH="$SHIM:$PATH" AIFILES_MEMIMPORT_REEXEC=1 \
     MCP_MEMORY_SQLITE_PATH="$NEW21" "$SETUP") </dev/null 2>&1)
 RC=$?
 export SETUP_OUT21
-expect "t21 setup exits 0 with env var set" test $RC -eq 0
+expect "mcp21 setup exits 0 with env var set" test $RC -eq 0
 # read -p prompts are suppressed without a tty, so the drift branch is proven
 # by its decline message + the ABSENCE of the in-sync message the --check-ok
 # path would print.
-if printf '%s' "$SETUP_OUT21" | grep -q 'Keeping current memory DB paths'; then ok "t21 drift branch reached and declined (EOF default-no)"; else bad "t21 drift branch reached and declined"; fi
-if printf '%s' "$SETUP_OUT21" | grep -q 'Memory DB path already in sync'; then bad "t21 drift was NOT detected (in-sync message present)"; else ok "t21 drift detected (no in-sync message)"; fi
-expect "t21 configs NOT rewritten after decline" \
+if printf '%s' "$SETUP_OUT21" | grep -q 'Keeping current memory DB paths'; then ok "mcp21 drift branch reached and declined (EOF default-no)"; else bad "mcp21 drift branch reached and declined"; fi
+if printf '%s' "$SETUP_OUT21" | grep -q 'Memory DB path already in sync'; then bad "mcp21 drift was NOT detected (in-sync message present)"; else ok "mcp21 drift detected (no in-sync message)"; fi
+expect "mcp21 configs NOT rewritten after decline" \
     bash -c "jq -e '.mcpServers[\"repo-memory\"].env.MCP_MEMORY_SQLITE_PATH == \".ai-files/memory.db\"' '$T21/.mcp.json'"
 
-echo "=== T22: memory-import SERVICE mode via pipx env (embedding copy) ==="
+echo "=== mcp22: memory-import SERVICE mode via pipx env (embedding copy) ==="
 # Real service-mode coverage: no AIFILES_MEMIMPORT_REEXEC guard here, so the
 # helper auto-detects the pipx venv, re-execs into it, and copies embeddings
 # through the sqlite-vec extension. CI installs the package via pipx
-# (.github/workflows/tests.yml); hosts without it SKIP (T15 sqlite3 pattern).
+# (.github/workflows/tests.yml); hosts without it SKIP (mcp15 sqlite3 pattern).
 PIPX_PY="$HOME/.local/pipx/venvs/mcp-memory-service/bin/python"
 # When pipx's home is relocated, fall back to the `memory` CLI's interpreter
 # (pipx entry scripts carry the venv python in their shebang).
@@ -510,24 +510,24 @@ def mkdb(path, contents):
 mkdb(sys.argv[1], ["t22 alpha", "t22 shared"])
 mkdb(sys.argv[2], ["t22 shared", "t22 gamma"])
 PY22
-    expect "t22 helper env probe succeeds" "$REPO_ROOT/bin/ai-files-mcp-memory-import" --check-env
+    expect "mcp22 helper env probe succeeds" "$REPO_ROOT/bin/ai-files-mcp-memory-import" --check-env
     OUT22=$( (cd "$T22" && "$MCP" memory-import "$S22" "$D22" --execute) 2>&1)
     export OUT22
-    expect "t22 service mode selected (copy plan, not raw)" \
+    expect "mcp22 service mode selected (copy plan, not raw)" \
         bash -c "printf '%s' \"\$OUT22\" | grep -q 'copy (384-dim, service mode)'"
     qdb22() { "$PIPX_PY" -c 'import sqlite3, sqlite_vec, sys
 c = sqlite3.connect(sys.argv[1])
 c.enable_load_extension(True); sqlite_vec.load(c); c.enable_load_extension(False)
 print(c.execute(sys.argv[2]).fetchone()[0])' "$1" "$2" 2>/dev/null; }
-    expect "t22 dedup held in service mode" \
+    expect "mcp22 dedup held in service mode" \
         test "$(qdb22 "$D22" 'SELECT count(*) FROM memories')" = "3"
-    expect "t22 embeddings copied with rowid remap" \
+    expect "mcp22 embeddings copied with rowid remap" \
         test "$(qdb22 "$D22" 'SELECT count(*) FROM memory_embeddings')" = "3"
 else
-    echo "SKIP t22 (mcp-memory-service pipx env not installed)"
+    echo "SKIP mcp22 (mcp-memory-service pipx env not installed)"
 fi
 
-echo "=== T23: junit-report converter produces valid JUnit XML ==="
+echo "=== mcp23: junit-report converter produces valid JUnit XML ==="
 JUNIT="$REPO_ROOT/tests/junit-report.py"
 L23="$BASE/fake-suite.log"; X23="$BASE/fake-junit.xml"; S23="$BASE/fake-summary.md"
 cat > "$L23" <<'LOG23'
@@ -538,7 +538,7 @@ SKIP tN (optional dependency missing)
 PASS=1 FAIL=1
 LOG23
 python3 "$JUNIT" --out "$X23" --summary "$S23" "$L23" >/dev/null 2>&1
-expect "t23 converter exits 0" test $? -eq 0
+expect "mcp23 converter exits 0" test $? -eq 0
 python3 - "$X23" "$S23" <<'PY23' >/dev/null 2>&1
 import sys, xml.dom.minidom
 doc = xml.dom.minidom.parse(sys.argv[1])
@@ -555,45 +555,45 @@ assert len(doc.getElementsByTagName("skipped")) == 1
 summary = open(sys.argv[2]).read()
 assert "| fake-suite | 3 | 1 | 1 |" in summary and "**Total** | **3**" in summary
 PY23
-expect "t23 junit xml valid with correct counts + escaping" test $? -eq 0
-expect_fail "t23 converter requires at least one log" python3 "$JUNIT" --out "$BASE/x.xml"
+expect "mcp23 junit xml valid with correct counts + escaping" test $? -eq 0
+expect_fail "mcp23 converter requires at least one log" python3 "$JUNIT" --out "$BASE/x.xml"
 
-echo "=== T24: alwaysLoad propagates to secondaries + drift via list/sync/--check ==="
+echo "=== mcp24: alwaysLoad propagates to secondaries + drift via list/sync/--check ==="
 T24=$BASE/t24; fresh t24
 (cd "$T24" && "$MCP" add codegraph -y) >/dev/null 2>&1
-expect "t24 alwaysLoad in primary" \
+expect "mcp24 alwaysLoad in primary" \
     bash -c "jq -e '.mcpServers.codegraph.alwaysLoad == true' '$T24/.mcp.json'"
-expect "t24 alwaysLoad converted into opencode + zcode" \
+expect "mcp24 alwaysLoad converted into opencode + zcode" \
     bash -c "jq -e '.mcp.servers.codegraph.alwaysLoad == true' '$T24/opencode.json' && jq -e '.mcp.servers.codegraph.alwaysLoad == true' '$T24/zcode.json'"
-expect "t24 autoApprove still absent in secondaries" \
+expect "mcp24 autoApprove still absent in secondaries" \
     bash -c "jq -e '.mcp.servers.codegraph | has(\"autoApprove\") | not' '$T24/opencode.json' && jq -e '.mcp.servers.codegraph | has(\"autoApprove\") | not' '$T24/zcode.json'"
-expect "t24 sync --check exit 0 when in sync" \
+expect "mcp24 sync --check exit 0 when in sync" \
     bash -c "cd '$T24' && '$MCP' sync --check"
 jq 'del(.mcp.servers.codegraph.alwaysLoad)' "$T24/zcode.json" > "$BASE/z24.tmp" && mv "$BASE/z24.tmp" "$T24/zcode.json"
-expect_fail "t24 sync --check exit 1 on alwaysLoad drift" \
+expect_fail "mcp24 sync --check exit 1 on alwaysLoad drift" \
     bash -c "cd '$T24' && '$MCP' sync --check"
 LIST_OUT=$(cd "$T24" && "$MCP" list)
 export LIST_OUT
-expect "t24 list marks codegraph diverged (~) in zcode column" \
+expect "mcp24 list marks codegraph diverged (~) in zcode column" \
     bash -c "printf '%s\n' \"\$LIST_OUT\" | awk '\$1==\"codegraph\"{exit !(\$4==\"~\")}'"
 (cd "$T24" && "$MCP" sync -y) >/dev/null 2>&1
-expect "t24 sync restores alwaysLoad in zcode" \
+expect "mcp24 sync restores alwaysLoad in zcode" \
     bash -c "jq -e '.mcp.servers.codegraph.alwaysLoad == true' '$T24/zcode.json'"
-expect "t24 back in sync" bash -c "cd '$T24' && '$MCP' sync --check"
+expect "mcp24 back in sync" bash -c "cd '$T24' && '$MCP' sync --check"
 
-echo "=== T25: sync --check is read-only (no creation, no writes) ==="
+echo "=== mcp25: sync --check is read-only (no creation, no writes) ==="
 T25=$BASE/t25; fresh t25
 printf '{"mcpServers":{"codegraph":{"type":"stdio","command":"codegraph","args":["serve","--mcp"],"alwaysLoad":true}}}\n' > "$T25/.mcp.json"
-expect_fail "t25 absent secondaries count as drift (exit 1)" \
+expect_fail "mcp25 absent secondaries count as drift (exit 1)" \
     bash -c "cd '$T25' && '$MCP' sync --check"
-expect "t25 --check created no opencode.json" test ! -f "$T25/opencode.json"
-expect "t25 --check created no zcode.json"    test ! -f "$T25/zcode.json"
+expect "mcp25 --check created no opencode.json" test ! -f "$T25/opencode.json"
+expect "mcp25 --check created no zcode.json"    test ! -f "$T25/zcode.json"
 BEFORE25="$(jq -Sc . "$T25/.mcp.json")"
 (cd "$T25" && "$MCP" sync --check) >/dev/null 2>&1 || true
-expect "t25 --check left .mcp.json unchanged" \
+expect "mcp25 --check left .mcp.json unchanged" \
     test "$(jq -Sc . "$T25/.mcp.json")" = "$BEFORE25"
 
-echo "=== T26: --force shares memory DB + session files at any path (merge, no override) ==="
+echo "=== mcp26: --force shares memory DB + session files at any path (merge, no override) ==="
 T26=$BASE/t26; fresh t26
 # Pre-existing shared state from OTHER clones: must never be overridden.
 mkdir -p "$BASE/.ai-files-shared/sessions"
@@ -615,46 +615,46 @@ cat > "$T26/opencode.json" <<'JSON'
 JSON
 # A previous setup run pins the then-current (repo-local) DB path:
 git -C "$T26" config --local aifiles.memory-db-path "$T26/.ai-files/memory.db"
-expect_fail "t26 --check still exits 1 when non-nested and not forced" \
+expect_fail "mcp26 --check still exits 1 when non-nested and not forced" \
     bash -c "cd '$T26' && '$MCP' shared-memory --check"
-expect "t26 --check --force exits 0" \
+expect "mcp26 --check --force exits 0" \
     bash -c "cd '$T26' && '$MCP' shared-memory --check --force"
 SM26=$(cd "$T26" && "$MCP" shared-memory -y --force 2>&1); RC=$?
 export SM26
-expect "t26 migration exits 0" test $RC -eq 0
-expect "t26 forced label printed" \
+expect "mcp26 migration exits 0" test $RC -eq 0
+expect "mcp26 forced label printed" \
     bash -c "printf '%s\n' \"\$SM26\" | grep -q 'Shared memory forced (--force)'"
-expect "t26 shared dir created next to repo" test -d "$BASE/.ai-files-shared"
-expect "t26 primary rewritten to shared path" \
+expect "mcp26 shared dir created next to repo" test -d "$BASE/.ai-files-shared"
+expect "mcp26 primary rewritten to shared path" \
     jqc "$T26/.mcp.json" '.mcpServers["repo-memory"].env.MCP_MEMORY_SQLITE_PATH == "../.ai-files-shared/memory.db"'
-expect "t26 opencode rewritten to shared path" \
+expect "mcp26 opencode rewritten to shared path" \
     jqc "$T26/opencode.json" '.mcp.servers["repo-memory"].environment.MCP_MEMORY_SQLITE_PATH == "../.ai-files-shared/memory.db"'
-expect "t26 existing shared memory.db kept as is" \
+expect "mcp26 existing shared memory.db kept as is" \
     test "$(cat "$BASE/.ai-files-shared/memory.db")" = "existing-shared-db"
-expect "t26 stale pin follows migration to shared path" \
+expect "mcp26 stale pin follows migration to shared path" \
     test "$(git -C "$T26" config --local aifiles.memory-db-path)" = "$BASE/.ai-files-shared/memory.db"
-expect "t26 memory-path in sync after migration (no realign prompt later)" \
+expect "mcp26 memory-path in sync after migration (no realign prompt later)" \
     bash -c "cd '$T26' && '$MCP' memory-path --check"
-expect "t26 kept-as-is message printed" \
+expect "mcp26 kept-as-is message printed" \
     bash -c "printf '%s\n' \"\$SM26\" | grep -q 'kept as is'"
-expect "t26 unique session file merged into shared folder" \
+expect "mcp26 unique session file merged into shared folder" \
     test -f "$BASE/.ai-files-shared/sessions/2026-02-02-1000-test.md"
-expect "t26 .current-session merged into shared folder" \
+expect "mcp26 .current-session merged into shared folder" \
     test -f "$BASE/.ai-files-shared/sessions/.current-session"
-expect "t26 clashing shared session NOT overridden" \
+expect "mcp26 clashing shared session NOT overridden" \
     test "$(cat "$BASE/.ai-files-shared/sessions/2026-01-01-0900-clash.md")" = "shared version"
-expect "t26 .ai-files/sessions is the expected relative symlink" \
+expect "mcp26 .ai-files/sessions is the expected relative symlink" \
     test "$(readlink "$T26/.ai-files/sessions")" = "../../.ai-files-shared/sessions"
-expect "t26 session content readable through symlink" \
+expect "mcp26 session content readable through symlink" \
     test "$(cat "$T26/.ai-files/sessions/2026-02-02-1000-test.md")" = "session body"
-expect "t26 .current-session readable through symlink" \
+expect "mcp26 .current-session readable through symlink" \
     test "$(cat "$T26/.ai-files/sessions/.current-session")" = "2026-02-02-1000-test.md"
 SM26B=$(cd "$T26" && "$MCP" shared-memory -y --force 2>&1); RC=$?
 export SM26B
-expect "t26 idempotent second run exits 0" test $RC -eq 0
-expect "t26 second run reports sessions already shared" \
+expect "mcp26 idempotent second run exits 0" test $RC -eq 0
+expect "mcp26 second run reports sessions already shared" \
     bash -c "printf '%s\n' \"\$SM26B\" | grep -q 'Session files already shared'"
-expect "t26 second run keeps session files" \
+expect "mcp26 second run keeps session files" \
     test -f "$BASE/.ai-files-shared/sessions/2026-02-02-1000-test.md"
 rm -rf "$BASE/.ai-files-shared"
 

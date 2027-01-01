@@ -121,7 +121,8 @@ disable_skill_in_dir() {
     local source_path="$1"
     local target_dir="$2"
     local agent_name
-    agent_name=$(basename "$target_dir")
+    agent_name=$(basename "$(dirname "$target_dir")")
+    agent_name="${agent_name#.}"
 
     if [ ! -d "$target_dir" ]; then
         info "No $agent_name skills directory"

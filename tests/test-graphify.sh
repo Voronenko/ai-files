@@ -62,53 +62,53 @@ argv_of() { head -1 <<<"$1"; }
 key_of()  { tail -1 <<<"$1"; }
 count_in() { printf '%s\n' "$1" | grep -o -- "$2" | wc -l; } # haystack, token
 
-echo "=== G1: bare path (extract) gets backend+model injected ==="
+echo "=== grf1: bare path (extract) gets backend+model injected ==="
 fresh g1 ollama-local glm-4.7-flash
 OUT="$(run_wrap g1 .)"
-has "g1 backend injected" "$(argv_of "$OUT")" --'backend;ollama-local'
-has "g1 model injected" "$(argv_of "$OUT")" --'model;glm-4.7-flash'
-has "g1 path preserved" "$(argv_of "$OUT")" '^\.;'
-has "g1 injected after path" "$(argv_of "$OUT")" '\.;--backend;ollama-local;--model;glm-4.7-flash$'
+has "grf1 backend injected" "$(argv_of "$OUT")" --'backend;ollama-local'
+has "grf1 model injected" "$(argv_of "$OUT")" --'model;glm-4.7-flash'
+has "grf1 path preserved" "$(argv_of "$OUT")" '^\.;'
+has "grf1 injected after path" "$(argv_of "$OUT")" '\.;--backend;ollama-local;--model;glm-4.7-flash$'
 
-echo "=== G2: extract/label/cluster-only are LLM commands; others passthrough ==="
+echo "=== grf2: extract/label/cluster-only are LLM commands; others passthrough ==="
 fresh g2 claude sonnet
 for sub in "extract;src" "label;." "cluster-only;."; do
     OUT="$(run_wrap g2 "${sub//;/ }")"
-    has "g2 $sub injected" "$(argv_of "$OUT")" --'backend;claude'
+    has "grf2 $sub injected" "$(argv_of "$OUT")" --'backend;claude'
 done
 for sub in "hook install" "update ." "query what" "version" "install --platform claude"; do
     # shellcheck disable=SC2086 — sub deliberately word-split
     OUT="$(run_wrap g2 $sub)"
-    lacks "g2 passthrough: $sub" "$(argv_of "$OUT")" --'backend'
+    lacks "grf2 passthrough: $sub" "$(argv_of "$OUT")" --'backend'
 done
 
-echo "=== G3: explicit flags never doubled ==="
+echo "=== grf3: explicit flags never doubled ==="
 fresh g3 deepseek m2
 OUT="$(run_wrap g3 extract . --backend mine)"
 [ "$(count_in "$(argv_of "$OUT")" '--backend')" -eq 1 ] \
-    && ok "g3 explicit --backend kept single" || bad "g3 explicit --backend kept single"
+    && ok "grf3 explicit --backend kept single" || bad "grf3 explicit --backend kept single"
 OUT="$(run_wrap g3 extract . --model=mymodel)"
 [ "$(count_in "$(argv_of "$OUT")" '--model')" -eq 1 ] \
-    && ok "g3 explicit --model= kept single" || bad "g3 explicit --model= kept single"
+    && ok "grf3 explicit --model= kept single" || bad "grf3 explicit --model= kept single"
 OUT="$(run_wrap g3 extract . --backend mine)"
-has "g3 explicit backend value survives" "$(argv_of "$OUT")" --'backend;mine'
-lacks "g3 config backend not added" "$(argv_of "$OUT")" --'backend;deepseek'
+has "grf3 explicit backend value survives" "$(argv_of "$OUT")" --'backend;mine'
+lacks "grf3 config backend not added" "$(argv_of "$OUT")" --'backend;deepseek'
 
-echo "=== G4: ollama backends export OLLAMA_API_KEY, others do not ==="
+echo "=== grf4: ollama backends export OLLAMA_API_KEY, others do not ==="
 fresh g4 ollama-local m
-has "g4 ollama-local sets key" "$(key_of "$(run_wrap g4 .)")" 'OLLAMA_API_KEY=ollama$'
+has "grf4 ollama-local sets key" "$(key_of "$(run_wrap g4 .)")" 'OLLAMA_API_KEY=ollama$'
 fresh g4b ollama m
-has "g4 builtin ollama sets key" "$(key_of "$(run_wrap g4b .)")" 'OLLAMA_API_KEY=.'
+has "grf4 builtin ollama sets key" "$(key_of "$(run_wrap g4b .)")" 'OLLAMA_API_KEY=.'
 fresh g4c claude ""
-lacks "g4 non-ollama leaves key unset" "$(key_of "$(run_wrap g4c .)")" 'OLLAMA_API_KEY=.'
+lacks "grf4 non-ollama leaves key unset" "$(key_of "$(run_wrap g4c .)")" 'OLLAMA_API_KEY=.'
 
-echo "=== G5: no git config (or no repo) = plain passthrough ==="
+echo "=== grf5: no git config (or no repo) = plain passthrough ==="
 fresh g5
 OUT="$(run_wrap g5 extract .)"
-lacks "g5 unset config injects nothing" "$(argv_of "$OUT")" --'backend'
+lacks "grf5 unset config injects nothing" "$(argv_of "$OUT")" --'backend'
 mkdir -p "$BASE/norepo"
 OUT="$(cd "$BASE/norepo" && PATH="$STUBS:$PATH" GRAPHIFY_BIN=rec "$GRAPHIFY" extract . 2>/dev/null)"
-lacks "g5 outside repo passthrough" "$(argv_of "$OUT")" --'backend'
+lacks "grf5 outside repo passthrough" "$(argv_of "$OUT")" --'backend'
 
 echo ""
 echo "================================"

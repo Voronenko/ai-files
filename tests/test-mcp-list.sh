@@ -23,18 +23,18 @@ mkdir "$R/.ai-files"
 OUT="$(cd "$R" && PATH="$REPO_ROOT/bin:$PATH" ai-files mcp list 2>&1)"
 
 # Header present
-grep -q "LOAD" <<< "$OUT" && ok "list shows LOAD column" || bad "missing LOAD column"
+grep -q "LOAD" <<< "$OUT" && ok "mls1 list shows LOAD column" || bad "mls1 missing LOAD column"
 
 # codegraph is always-loaded -> (A)
-grep -E "codegraph.*\(A\)" <<< "$OUT" >/dev/null && ok "codegraph marked (A)" || bad "codegraph not (A): $OUT"
+grep -E "codegraph.*\(A\)" <<< "$OUT" >/dev/null && ok "mls2 codegraph marked (A)" || bad "mls2 codegraph not (A): $OUT"
 
 # others optional -> ( )
 for s in graphify repo-memory ssh-manager; do
-    grep -E "$s.*\( \)" <<< "$OUT" >/dev/null && ok "$s marked ( )" || bad "$s not ( ): $OUT"
+    grep -E "$s.*\( \)" <<< "$OUT" >/dev/null && ok "mls3 $s marked ( )" || bad "mls3 $s not ( ): $OUT"
 done
 
 # ticks present
-grep -q "✓" <<< "$OUT" && ok "ticks present" || bad "no ticks"
+grep -q "✓" <<< "$OUT" && ok "mls4 ticks present" || bad "mls4 no ticks"
 
 echo
 echo "================================"

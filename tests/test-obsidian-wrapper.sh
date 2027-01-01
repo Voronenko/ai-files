@@ -37,7 +37,7 @@ cat
 EOF
 chmod +x "$BASE/fake_obs"
 
-echo "=== W1: stdout noise filtered, real TSV passes ==="
+echo "=== obw1: stdout noise filtered, real TSV passes ==="
 W1=$(OBSIDIAN_BIN="$BASE/fake_obs" "$WRAP" vaults verbose <<'EOF'
 squads	/home/u/vaults/squads
 PL	/home/u/vaults/PL
@@ -46,23 +46,23 @@ EOF
 if [ "$(printf '%s\n' "$W1" | wc -l)" -eq 2 ] \
    && printf '%s\n' "$W1" | grep -q "^squads	/home/u/vaults/squads$" \
    && ! printf '%s\n' "$W1" | grep -q "GPU\|Success\|up to date\|Ignored"; then
-    ok "W1 stdout noise filtered, TSV intact"
+    ok "obw1 stdout noise filtered, TSV intact"
 else
-    bad "W1 stdout noise filtered, TSV intact (got: $W1)"
+    bad "obw1 stdout noise filtered, TSV intact (got: $W1)"
 fi
 
-echo "=== W2: JSON payload still valid after filtering ==="
+echo "=== obw2: JSON payload still valid after filtering ==="
 W2=$(OBSIDIAN_BIN="$BASE/fake_obs" "$WRAP" backlinks format=json <<'EOF'
 [{"note": "Kubernetes", "backlinks": 3}]
 EOF
 )
 if printf '%s\n' "$W2" | jq -e '.[0].note == "Kubernetes"' >/dev/null 2>&1; then
-    ok "W2 JSON parses after noise removal"
+    ok "obw2 JSON parses after noise removal"
 else
-    bad "W2 JSON parses after noise removal"
+    bad "obw2 JSON parses after noise removal"
 fi
 
-echo "=== W3: app exit code passes through pipefail ==="
+echo "=== obw3: app exit code passes through pipefail ==="
 cat > "$BASE/fake_fail" <<'EOF'
 #!/usr/bin/env bash
 echo "GPU Acceleration disabled."
@@ -72,24 +72,24 @@ chmod +x "$BASE/fake_fail"
 OBSIDIAN_BIN="$BASE/fake_fail" "$WRAP" x >/dev/null 2>&1
 W3_RC=$?
 if [ "$W3_RC" -eq 3 ]; then
-    ok "W3 exit code 3 preserved"
+    ok "obw3 exit code 3 preserved"
 else
-    bad "W3 exit code 3 preserved (got rc=$W3_RC)"
+    bad "obw3 exit code 3 preserved (got rc=$W3_RC)"
 fi
 
-echo "=== W4: stderr noise filtered, genuine stderr kept ==="
+echo "=== obw4: stderr noise filtered, genuine stderr kept ==="
 OBSIDIAN_BIN="$BASE/fake_obs" FAKE_STDERR_NOISE=1 "$WRAP" x </dev/null >/dev/null 2>"$BASE/w4.err"
 if ! grep -q "Success" "$BASE/w4.err" && grep -q "real-app-error: something broke" "$BASE/w4.err"; then
-    ok "W4 stderr noise dropped, real error kept"
+    ok "obw4 stderr noise dropped, real error kept"
 else
-    bad "W4 stderr noise dropped, real error kept (got: $(cat "$BASE/w4.err"))"
+    bad "obw4 stderr noise dropped, real error kept (got: $(cat "$BASE/w4.err"))"
 fi
 
-echo "=== W5: AppImage fallback — highest version wins ==="
+echo "=== obw5: AppImage fallback — highest version wins ==="
 # Only meaningful where /usr/bin/obsidian is absent (resolution prefers it).
 # On CI this path always runs; locally it self-skips.
 if [ -x /usr/bin/obsidian ]; then
-    echo "SKIP W5 (skipped: /usr/bin/obsidian present; covered on CI)"
+    echo "SKIP obw5 (skipped: /usr/bin/obsidian present; covered on CI)"
     SKIP5=1
 else
     FH="$BASE/fakehome"; mkdir -p "$FH/Applications" "$FH/bin"
@@ -99,25 +99,25 @@ else
     done
     W5=$(HOME="$FH" bash "$WRAP" x </dev/null)
     if [ "$W5" = "PICKED-1.15.1" ]; then
-        ok "W5 newest non-arm64 AppImage picked"
+        ok "obw5 newest non-arm64 AppImage picked"
     else
-        bad "W5 newest non-arm64 AppImage picked (got: $W5)"
+        bad "obw5 newest non-arm64 AppImage picked (got: $W5)"
     fi
     SKIP5=0
 fi
 
-echo "=== W6: resolution failure exits non-zero with stderr message ==="
+echo "=== obw6: resolution failure exits non-zero with stderr message ==="
 # AppImage fallback with empty HOME: neither /usr/bin (CI) nor AppImages exist.
 if [ ! -x /usr/bin/obsidian ]; then
     OBSIDIAN_BIN="" HOME="$BASE/emptyhome" bash "$WRAP" x >"$BASE/w6.out" 2>"$BASE/w6.err"
     W6_RC=$?
     if [ "$W6_RC" -ne 0 ] && grep -q "no Obsidian CLI found" "$BASE/w6.err" && [ ! -s "$BASE/w6.out" ]; then
-        ok "W6 no-backend error on stderr, rc non-zero"
+        ok "obw6 no-backend error on stderr, rc non-zero"
     else
-        bad "W6 no-backend error on stderr, rc non-zero (rc=$W6_RC)"
+        bad "obw6 no-backend error on stderr, rc non-zero (rc=$W6_RC)"
     fi
 else
-    echo "SKIP W6 (skipped: /usr/bin/obsidian present; covered on CI)"
+    echo "SKIP obw6 (skipped: /usr/bin/obsidian present; covered on CI)"
 fi
 
 echo ""

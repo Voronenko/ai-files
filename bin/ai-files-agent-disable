@@ -153,7 +153,8 @@ disable_agent_in_dir() {
     local agent_name="$2"
     local target_dir="$3"
     local agent_label
-    agent_label=$(basename "$target_dir")
+    agent_label=$(basename "$(dirname "$target_dir")")
+    agent_label="${agent_label#.}"
 
     if [ ! -d "$target_dir" ]; then
         info "No $agent_label agents directory"

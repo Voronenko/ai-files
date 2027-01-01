@@ -73,73 +73,73 @@ run_install() { # <proj> [args...] — captures OUT/RC
     export OUT RC
 }
 
-echo "=== I1: missing lock exits 0 with notice ==="
+echo "=== ski1: missing lock exits 0 with notice ==="
 P=$(new_proj i1)
 run_install "$P"
-expect "i1 exits 0" test "$RC" -eq 0
-expect "i1 reports nothing to install" bash -c "printf '%s' \"\$OUT\" | grep -q 'No skills to install'"
+expect "ski1 exits 0" test "$RC" -eq 0
+expect "ski1 reports nothing to install" bash -c "printf '%s' \"\$OUT\" | grep -q 'No skills to install'"
 
-echo "=== I2: installs missing skills, links agents, re-stamps lock ==="
+echo "=== ski2: installs missing skills, links agents, re-stamps lock ==="
 P=$(new_proj i2)
 seed_lock "$P" alpha skills/alpha
 seed_lock "$P" beta skills/beta
 run_install "$P"
-expect "i2 exits 0" test "$RC" -eq 0
-expect "i2 skill dirs created" \
+expect "ski2 exits 0" test "$RC" -eq 0
+expect "ski2 skill dirs created" \
     bash -c "test -f '$P/.ai-files/skills/alpha/SKILL.md' && test -f '$P/.ai-files/skills/beta/SKILL.md'"
-expect "i2 linked in all four agent dirs" \
+expect "ski2 linked in all four agent dirs" \
     bash -c "for a in claude kilo opencode agents; do test -L '$P'/.\$a/skills/alpha || exit 1; done"
-expect "i2 lock hash re-stamped from real content" \
+expect "ski2 lock hash re-stamped from real content" \
     python3 -c "import json;e=json.load(open('$P/skills-lock.json'))['skills']['alpha'];import re;assert re.fullmatch('[0-9a-f]{64}',e['computedHash']) and e['computedHash']!='deadbeefcafe0123'"
 
-echo "=== I3: rerun is a no-op ==="
+echo "=== ski3: rerun is a no-op ==="
 cp "$P/skills-lock.json" "$BASE/i2-lock.json"
 run_install "$P"
-expect "i3 exits 0 with nothing to do" \
+expect "ski3 exits 0 with nothing to do" \
     bash -c "test \$RC -eq 0 && printf '%s' \"\$OUT\" | grep -q 'No skills to install'"
-expect "i3 lock unchanged" cmp -s "$BASE/i2-lock.json" "$P/skills-lock.json"
+expect "ski3 lock unchanged" cmp -s "$BASE/i2-lock.json" "$P/skills-lock.json"
 
-echo "=== I4: tampered dir warns; --force reinstalls and restores hash ==="
+echo "=== ski4: tampered dir warns; --force reinstalls and restores hash ==="
 echo "tampered" >> "$P/.ai-files/skills/alpha/SKILL.md"
 run_install "$P"
-expect "i4 drift skipped without --force" \
+expect "ski4 drift skipped without --force" \
     bash -c "test \$RC -eq 0 && grep -q 'hash differs from lock' '$BASE/i.err'"
 run_install "$P" --force
-expect "i4 --force reinstalls drifted skill" \
+expect "ski4 --force reinstalls drifted skill" \
     bash -c "test \$RC -eq 0 && ! grep -q '^tampered' '$P/.ai-files/skills/alpha/SKILL.md'"
-expect "i4 lock hash equals pristine re-stamp" \
+expect "ski4 lock hash equals pristine re-stamp" \
     python3 -c "
 import json,subprocess
 e=json.load(open('$P/skills-lock.json'))['skills']['alpha']
 h=subprocess.run(['$LOCK','hash','$P/.ai-files/skills/alpha'],capture_output=True,text=True).stdout.strip()
 assert e['computedHash']==h"
 
-echo "=== I5: local entries are skipped with a notice ==="
+echo "=== ski5: local entries are skipped with a notice ==="
 P=$(new_proj i5)
 "$LOCK" --dir "$P" --skills-dir "$P/.ai-files/skills" \
     add localthing --source "$BASE/repo" --hash deadbeef >/dev/null 2>&1
 run_install "$P"
-expect "i5 exits 0" test "$RC" -eq 0
-expect "i5 local entry skipped with notice" \
+expect "ski5 exits 0" test "$RC" -eq 0
+expect "ski5 local entry skipped with notice" \
     bash -c "printf '%s' \"\$OUT\" | grep -q 'nothing to install' ; grep -q 'skipping local' '$BASE/i.err'"
 
-echo "=== I6: run from subdirectory still installs at project root ==="
+echo "=== ski6: run from subdirectory still installs at project root ==="
 P=$(new_proj i6)
 seed_lock "$P" alpha skills/alpha
 mkdir -p "$P/sub/dir"
 OUT=$(cd "$P/sub/dir" && HOME="$HOMEBOX" "$P/bin/ai-files-skills-install" </dev/null 2>&1); RC=$?
 export OUT RC
-expect "i6 installs into project root despite subdir cwd" \
+expect "ski6 installs into project root despite subdir cwd" \
     bash -c "test \$RC -eq 0 && test -f '$P/.ai-files/skills/alpha/SKILL.md'"
 
-echo "=== I7: repo-root skill (empty skill_dir_rel) installs ==="
+echo "=== ski7: repo-root skill (empty skill_dir_rel) installs ==="
 P=$(new_proj i7)
 seed_lock "$P" rooty ""
 run_install "$P"
-expect "i7 root-level skill installed" \
+expect "ski7 root-level skill installed" \
     bash -c "test \$RC -eq 0 && test -f '$P/.ai-files/skills/rooty/SKILL.md'"
 
-echo "=== I8: gh engine delegates to gh skill install ==="
+echo "=== ski8: gh engine delegates to gh skill install ==="
 P=$(new_proj i8)
 mkdir -p "$P/fakebin"
 cat > "$P/fakebin/gh" <<'GH'
@@ -169,15 +169,15 @@ export GHCALLS="$BASE/gh-calls"; : > "$GHCALLS"
 OUT=$(cd "$P" && HOME="$HOMEBOX" PATH="$P/fakebin:$PATH" AI_FILES_SKILLS_ENGINE=gh \
     "$P/bin/ai-files-skills-install" </dev/null 2>"$BASE/i8.err"); RC=$?
 export OUT RC
-expect "i8 exits 0" test "$RC" -eq 0
+expect "ski8 exits 0" test "$RC" -eq 0
 grep -q "skill install octo/widgets skills/alpha --dir $P/.ai-files/skills/ --force" "$GHCALLS" \
-    && ok "i8 gh received spec, path selector and --dir" \
-    || bad "i8 gh invocation (got: $(cat "$GHCALLS"))"
-expect "i8 gh-created dir renamed to lock key" test -f "$P/.ai-files/skills/ghalpha/SKILL.md"
-expect "i8 lock re-stamped with real hash" \
+    && ok "ski8 gh received spec, path selector and --dir" \
+    || bad "ski8 gh invocation (got: $(cat "$GHCALLS"))"
+expect "ski8 gh-created dir renamed to lock key" test -f "$P/.ai-files/skills/ghalpha/SKILL.md"
+expect "ski8 lock re-stamped with real hash" \
     python3 -c "import json,re;e=json.load(open('$P/skills-lock.json'))['skills']['ghalpha'];assert re.fullmatch('[0-9a-f]{64}',e['computedHash'])"
 
-echo "=== I9: gh absent (engine auto) installs via clone ==="
+echo "=== ski9: gh absent (engine auto) installs via clone ==="
 P=$(new_proj i9)
 seed_lock "$P" alpha skills/alpha
 # Minimal PATH with everything the scripts need EXCEPT gh — guarantees
@@ -190,11 +190,11 @@ done
 OUT=$(cd "$P" && env -u AI_FILES_SKILLS_ENGINE HOME="$HOMEBOX" PATH="$MIN" \
     "$P/bin/ai-files-skills-install" </dev/null 2>"$BASE/i9.err"); RC=$?
 export OUT RC
-expect "i9 exits 0 with gh absent from PATH" test "$RC" -eq 0
-expect "i9 skill installed via clone fallback" test -f "$P/.ai-files/skills/alpha/SKILL.md"
-expect "i9 linked into .agents" test -L "$P/.agents/skills/alpha"
+expect "ski9 exits 0 with gh absent from PATH" test "$RC" -eq 0
+expect "ski9 skill installed via clone fallback" test -f "$P/.ai-files/skills/alpha/SKILL.md"
+expect "ski9 linked into .agents" test -L "$P/.agents/skills/alpha"
 
-echo "=== I10: gh present but install fails — falls back to clone ==="
+echo "=== ski10: gh present but install fails — falls back to clone ==="
 P=$(new_proj i10)
 seed_lock "$P" alpha skills/alpha
 mkdir -p "$P/badgh"
@@ -209,11 +209,11 @@ chmod +x "$P/badgh/gh"
 OUT=$(cd "$P" && env -u AI_FILES_SKILLS_ENGINE HOME="$HOMEBOX" PATH="$P/badgh:$PATH" \
     "$P/bin/ai-files-skills-install" </dev/null 2>"$BASE/i10.err"); RC=$?
 export OUT RC
-expect "i10 exits 0 despite gh failure" test "$RC" -eq 0
-expect "i10 skill installed via clone fallback" test -f "$P/.ai-files/skills/alpha/SKILL.md"
-expect "i10 fallback notice printed" grep -q "gh skill install failed, using git clone" "$BASE/i10.err"
+expect "ski10 exits 0 despite gh failure" test "$RC" -eq 0
+expect "ski10 skill installed via clone fallback" test -f "$P/.ai-files/skills/alpha/SKILL.md"
+expect "ski10 fallback notice printed" grep -q "gh skill install failed, using git clone" "$BASE/i10.err"
 
-echo "=== I11: gh present without skills support — engine auto uses clone ==="
+echo "=== ski11: gh present without skills support — engine auto uses clone ==="
 P=$(new_proj i11)
 seed_lock "$P" alpha skills/alpha
 mkdir -p "$P/plaingh"
@@ -222,19 +222,19 @@ chmod +x "$P/plaingh/gh"
 OUT=$(cd "$P" && env -u AI_FILES_SKILLS_ENGINE HOME="$HOMEBOX" PATH="$P/plaingh:$PATH" \
     "$P/bin/ai-files-skills-install" </dev/null 2>"$BASE/i11.err"); RC=$?
 export OUT RC
-expect "i11 exits 0 when gh lacks skills support" test "$RC" -eq 0
-expect "i11 skill installed via clone" test -f "$P/.ai-files/skills/alpha/SKILL.md"
+expect "ski11 exits 0 when gh lacks skills support" test "$RC" -eq 0
+expect "ski11 skill installed via clone" test -f "$P/.ai-files/skills/alpha/SKILL.md"
 
-echo "=== I12: raw lock key installs to sanitized dir, re-stamps raw key ==="
+echo "=== ski12: raw lock key installs to sanitized dir, re-stamps raw key ==="
 P=$(new_proj i12)
 "$LOCK" --dir "$P" --skills-dir "$P/.ai-files/skills" \
     add "Fancy.Pkg!" --source octo/widgets --skill-path skills/alpha/SKILL.md --hash deadbeefcafe0123 >/dev/null 2>&1
 run_install "$P"
-expect "i12 exits 0" test "$RC" -eq 0
-expect "i12 installs into sanitized dir fancy.pkg" test -f "$P/.ai-files/skills/fancy.pkg/SKILL.md"
-expect "i12 links sanitized dir in all four agent dirs" \
+expect "ski12 exits 0" test "$RC" -eq 0
+expect "ski12 installs into sanitized dir fancy.pkg" test -f "$P/.ai-files/skills/fancy.pkg/SKILL.md"
+expect "ski12 links sanitized dir in all four agent dirs" \
     bash -c "for a in claude kilo opencode agents; do test -L '$P'/.\$a/skills/fancy.pkg || exit 1; done"
-expect "i12 re-stamps under raw key Fancy.Pkg! with real hash" \
+expect "ski12 re-stamps under raw key Fancy.Pkg! with real hash" \
     python3 -c "
 import json,re
 d=json.load(open('$P/skills-lock.json'))

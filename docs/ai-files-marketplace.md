@@ -14,8 +14,8 @@ ai-files marketplace <command> [options]
 | `install` | `bin/ai-files-marketplace-install` | Register the ai-files marketplace (and optionally the vendor skills marketplace) with Claude Code |
 | `update`  | `bin/ai-files-marketplace-update`  | Regenerate `.claude-plugin/marketplace.json` from the local `skills/` directory |
 
-Unknown commands exit with status 1 and print the valid command list. Both
-subcommands accept `-h/--help`.
+Unknown commands exit with status 1 and print the valid command list.
+`install` accepts `-h/--help`; `update` takes no options.
 
 ## Typical flow
 

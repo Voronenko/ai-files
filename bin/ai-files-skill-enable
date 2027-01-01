@@ -131,6 +131,9 @@ enable_skill_in_dir() {
     local target_dir="$3"
     local leaf_name="${source_path##*/}"
     local target_path="$target_dir/$leaf_name"
+    local agent_name
+    agent_name=$(basename "$(dirname "$target_dir")")
+    agent_name="${agent_name#.}"
 
     # Create target directory if it doesn't exist
     if [ ! -d "$target_dir" ]; then
@@ -167,7 +170,7 @@ enable_skill_in_dir() {
 
     # Create symlink
     ln -s "$relative_target" "$target_path" 2>/dev/null || {
-        error "Failed to create symlink in $(basename "$target_dir")"
+        error "Failed to create symlink in $agent_name"
         return "$EXIT_ERROR"
     }
 

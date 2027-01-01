@@ -13,56 +13,56 @@ trap 'rm -rf "$BASE"' EXIT
 M="$BASE/master"; I="$BASE/import"
 mkdir -p "$M/sessions" "$I/sessions"
 
-# S1: missing files are copied
+# ssm1: missing files are copied
 echo "a" > "$I/sessions/a.md"
 echo "b" > "$I/sessions/b.md"
 echo "cur" > "$I/sessions/.current-session"
 OUT="$("$TOOL" "$M" "$I")"
-[[ -f "$M/sessions/a.md" && -f "$M/sessions/b.md" ]] && ok "S1 missing files copied" || bad "S1 missing files copied"
-[[ -f "$M/sessions/.current-session" ]] && ok "S1 .current-session copied (dotfile)" || bad "S1 .current-session copied"
-grep -q "Copied 3 file(s)" <<<"$OUT" && ok "S1 count reported" || bad "S1 count: $OUT"
+[[ -f "$M/sessions/a.md" && -f "$M/sessions/b.md" ]] && ok "ssm1 missing files copied" || bad "ssm1 missing files copied"
+[[ -f "$M/sessions/.current-session" ]] && ok "ssm1 .current-session copied (dotfile)" || bad "ssm1 .current-session copied"
+grep -q "Copied 3 file(s)" <<<"$OUT" && ok "ssm1 count reported" || bad "ssm1 count: $OUT"
 
-# S2: name clash, import newer -> import wins
+# ssm2: name clash, import newer -> import wins
 echo "old" > "$M/sessions/a.md"
 touch -d "2026-01-01" "$M/sessions/a.md"
 touch -d "2026-06-01" "$I/sessions/a.md"
 "$TOOL" "$M" "$I" >/dev/null
-[[ "$(cat "$M/sessions/a.md")" == "a" ]] && ok "S2 newer import wins clash" || bad "S2 newer import wins clash"
+[[ "$(cat "$M/sessions/a.md")" == "a" ]] && ok "ssm2 newer import wins clash" || bad "ssm2 newer import wins clash"
 
-# S3: name clash, master newer -> kept
+# ssm3: name clash, master newer -> kept
 # Pin the import into the fixed past rather than dating master into the
 # future: future dates expire (2027-01-01 is today) and break the suite
-# for good. "now" > 2026-06-01 holds forever, matching S2's style.
+# for good. "now" > 2026-06-01 holds forever, matching ssm2's style.
 echo "master-new" > "$M/sessions/b.md"
 touch -d "2026-06-01" "$I/sessions/b.md"
 OUT="$("$TOOL" "$M" "$I")"
-[[ "$(cat "$M/sessions/b.md")" == "master-new" ]] && ok "S3 newer master kept" || bad "S3 newer master kept"
-grep -q "kept 3" <<<"$OUT" && ok "S3 kept count reported" || bad "S3 kept count: $OUT"
+[[ "$(cat "$M/sessions/b.md")" == "master-new" ]] && ok "ssm3 newer master kept" || bad "ssm3 newer master kept"
+grep -q "kept 3" <<<"$OUT" && ok "ssm3 kept count reported" || bad "ssm3 kept count: $OUT"
 
-# S4: dry-run changes nothing
+# ssm4: dry-run changes nothing
 rm -f "$M/sessions/c.md"
 echo "c" > "$I/sessions/c.md"
 OUT="$("$TOOL" "$M" "$I" --dry-run)"
-[[ ! -f "$M/sessions/c.md" ]] && ok "S4 dry-run copies nothing" || bad "S4 dry-run copies nothing"
-grep -q "would copy: c.md" <<<"$OUT" && ok "S4 dry-run lists action" || bad "S4 dry-run lists action: $OUT"
+[[ ! -f "$M/sessions/c.md" ]] && ok "ssm4 dry-run copies nothing" || bad "ssm4 dry-run copies nothing"
+grep -q "would copy: c.md" <<<"$OUT" && ok "ssm4 dry-run lists action" || bad "ssm4 dry-run lists action: $OUT"
 
-# S5: import side without sessions dir -> graceful no-op
+# ssm5: import side without sessions dir -> graceful no-op
 I2="$BASE/import2"; mkdir -p "$I2"
 OUT="$("$TOOL" "$M" "$I2")"; RC=$?
-[[ $RC -eq 0 ]] && ok "S5 no import sessions dir exits 0" || bad "S5 no import sessions dir exits 0 ($RC)"
-grep -q "nothing to merge" <<<"$OUT" && ok "S5 says nothing to merge" || bad "S5 says nothing to merge: $OUT"
+[[ $RC -eq 0 ]] && ok "ssm5 no import sessions dir exits 0" || bad "ssm5 no import sessions dir exits 0 ($RC)"
+grep -q "nothing to merge" <<<"$OUT" && ok "ssm5 says nothing to merge" || bad "ssm5 says nothing to merge: $OUT"
 
-# S6: master without sessions dir -> created
+# ssm6: master without sessions dir -> created
 M2="$BASE/master2"; mkdir -p "$M2"
 "$TOOL" "$M2" "$I" >/dev/null
-[[ -f "$M2/sessions/a.md" ]] && ok "S6 master sessions dir created" || bad "S6 master sessions dir created"
+[[ -f "$M2/sessions/a.md" ]] && ok "ssm6 master sessions dir created" || bad "ssm6 master sessions dir created"
 
-# S7: master sessions symlink -> refused
+# ssm7: master sessions symlink -> refused
 M3="$BASE/master3"; mkdir -p "$M3/.ai-files-shared/sessions" "$M3/.ai-files"
 ln -s ../.ai-files-shared/sessions "$M3/.ai-files/sessions"
 OUT="$("$TOOL" "$M3/.ai-files" "$I" 2>&1)"; RC=$?
-[[ $RC -ne 0 ]] && ok "S7 symlink master refused" || bad "S7 symlink master refused"
-grep -q "refusing" <<<"$OUT" && ok "S7 refusal message" || bad "S7 refusal message: $OUT"
+[[ $RC -ne 0 ]] && ok "ssm7 symlink master refused" || bad "ssm7 symlink master refused"
+grep -q "refusing" <<<"$OUT" && ok "ssm7 refusal message" || bad "ssm7 refusal message: $OUT"
 
 echo
 echo "================================"

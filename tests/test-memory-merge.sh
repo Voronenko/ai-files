@@ -31,7 +31,7 @@ PY
 }
 count() { python3 -c "import sqlite3;print(sqlite3.connect('file:$1?mode=ro',uri=True).execute('SELECT COUNT(*) FROM memories').fetchone()[0])"; }
 
-# Scenario 1: both dbs exist -> hash-dedup merge + session copy/overwrite
+# Scenario 1 (mem1): both dbs exist -> hash-dedup merge + session copy/overwrite
 MASTER="$TMP/master"; IMPORT="$TMP/import"
 mkdir -p "$MASTER/sessions" "$IMPORT/sessions"
 mk_db "$MASTER/memory.db" m 2
@@ -52,9 +52,9 @@ test "$N" = "3" || { echo "FAIL: merged count $N, want 3 (2 master + 1 import-on
 test -f "$MASTER/sessions/import-only.md" || { echo "FAIL: import session missing"; exit 1; }
 test "$(cat "$MASTER/sessions/shared.md")" = "shared newer" || { echo "FAIL: newer session did not win"; exit 1; }
 test -f "$MASTER/sessions/master-only.md" || { echo "FAIL: master session missing"; exit 1; }
-echo "PASS: hash-dedup merge + sessions (newer mtime wins)"
+echo "PASS: mem1 hash-dedup merge + sessions (newer mtime wins)"
 
-# Scenario 2: master WITHOUT memory.db -> seeded from import snapshot; dry-run no-op
+# Scenario 2 (mem2): master WITHOUT memory.db -> seeded from import snapshot; dry-run no-op
 M2="$TMP/master-nodb"; I2="$TMP/import-db"
 mkdir -p "$M2/sessions" "$I2/sessions"
 mk_db "$I2/memory.db" s 2
@@ -67,9 +67,9 @@ test ! -f "$M2/memory.db" || { echo "FAIL: dry-run created master db"; exit 1; }
 test -f "$M2/memory.db" || { echo "FAIL: master db not seeded"; exit 1; }
 test "$(count "$M2/memory.db")" = "2" || { echo "FAIL: seeded db wrong row count"; exit 1; }
 test -f "$M2/sessions/seeded.md" || { echo "FAIL: seeded sessions missing"; exit 1; }
-echo "PASS: db-less master seeded (snapshot) + dry-run no-op"
+echo "PASS: mem2 db-less master seeded (snapshot) + dry-run no-op"
 
-# Scenario 3: import side WITHOUT db -> sessions-only merge, master db untouched
+# Scenario 3 (mem3): import side WITHOUT db -> sessions-only merge, master db untouched
 BARE="$TMP/bare"; mkdir -p "$BARE/sessions"
 echo "bare session" > "$BARE/sessions/bare.md"
 N_BEFORE=$(count "$M2/memory.db")
@@ -77,7 +77,7 @@ N_BEFORE=$(count "$M2/memory.db")
 N_AFTER=$(count "$M2/memory.db")
 test "$N_BEFORE" = "$N_AFTER" || { echo "FAIL: sessions-only merge touched the db"; exit 1; }
 test -f "$M2/sessions/bare.md" || { echo "FAIL: bare session not merged"; exit 1; }
-echo "PASS: sessions-only merge leaves db untouched"
+echo "PASS: mem3 sessions-only merge leaves db untouched"
 
 echo "================================"
 echo "PASS=3 FAIL=0"

@@ -30,27 +30,27 @@ fi
 
 OUT=$(make prepare-dist 2>&1) || { echo "FAIL: make prepare-dist rc!=0"; echo "$OUT" | tail -5; exit 1; }
 
-expect "m1 prepare-dist overlays project/ into dotopencode" \
+expect "omo1 prepare-dist overlays project/ into dotopencode" \
     test -f "dist/.ai-files/dotopencode/oh-my-opencode-slim/orchestrator_append.md"
-expect "m1 overlay content is the delegation-only prompt" \
+expect "omo1 overlay content is the delegation-only prompt" \
     grep -q "Delegation Only" "dist/.ai-files/dotopencode/oh-my-opencode-slim/orchestrator_append.md"
-expect "m1 machine-global warehouse excluded from dist" \
+expect "omo1 machine-global warehouse excluded from dist" \
     test ! -e "dist/.ai-files/dotopencode/oh-my-opencode"
-expect "m1 warehouse jsonc not copied into dotopencode" \
+expect "omo1 warehouse jsonc not copied into dotopencode" \
     test ! -e "dist/.ai-files/dotopencode/oh-my-opencode-slim.jsonc"
-expect "m1 warehouse prompt overrides not copied into dotopencode" \
+expect "omo1 warehouse prompt overrides not copied into dotopencode" \
     test ! -e "dist/.ai-files/dotopencode/code-reviewer.md"
 
 OUT=$(make create-symlinks 2>&1) && OUT=$(make create-symlinks 2>&1) \
     || { echo "FAIL: make create-symlinks rc!=0"; echo "$OUT" | tail -5; exit 1; }
 
-expect "m2 create-symlinks idempotent, entry linked into dist/.opencode" \
+expect "omo2 create-symlinks idempotent, entry linked into dist/.opencode" \
     test -L "dist/.opencode/oh-my-opencode-slim" && test -f "dist/.opencode/oh-my-opencode-slim/orchestrator_append.md"
-expect "m2 no self-referential links inside dotopencode (regression)" \
+expect "omo2 no self-referential links inside dotopencode (regression)" \
     bash -c "! find dist/.ai-files/dotopencode -type l ! -path '*/skills/*' -exec readlink {} \; 2>/dev/null | grep -qE '^\.{0,1}$'"
-expect "m2 no dangling symlinks under dotopencode" \
+expect "omo2 no dangling symlinks under dotopencode" \
     bash -c "! find dist/.ai-files/dotopencode -xtype l ! -path '*/skills/*' | grep -q ."
-expect "m2 prompt dir in dist resolves" \
+expect "omo2 prompt dir in dist resolves" \
     grep -q "Delegation Only" "dist/.opencode/oh-my-opencode-slim/orchestrator_append.md"
 
 echo "----"

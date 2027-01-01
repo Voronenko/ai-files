@@ -117,14 +117,14 @@ start_mock page;   URL_PAGE="$(printf 'http://127.0.0.1:%s' "$PORT")"
 
 # --- tests -----------------------------------------------------------------
 
-echo "=== T1: --help exits 0 ==="
+echo "=== mdl1: --help exits 0 ==="
 if "$BIN" --help >/dev/null 2>&1; then
-    ok "T1 --help exits 0"
+    ok "mdl1 --help exits 0"
 else
-    bad "T1 --help exits 0"
+    bad "mdl1 --help exits 0"
 fi
 
-echo "=== T2: default listing as aligned table (both mode) ==="
+echo "=== mdl2: default listing as aligned table (both mode) ==="
 # canned JSON has name==id, so the redundant name column must be suppressed
 out="$("$BIN" "$URL_BOTH" good 2>"$BASE/err")"; rc=$?
 if [[ $rc -eq 0 ]] \
@@ -134,12 +134,12 @@ if [[ $rc -eq 0 ]] \
     && grep -qE '^claude-opus-5-6[[:space:]].*30' <<<"$out" \
     && grep -q "vision" <<<"$out" \
     && ! grep -qE '(^|[[:space:]])name([[:space:]]|$)' <<<"$out"; then
-    ok "T2 default listing renders aligned table without name column"
+    ok "mdl2 default listing renders aligned table without name column"
 else
-    bad "T2 default listing renders aligned table without name column (rc=$rc err: $(head -c 200 "$BASE/err"))"
+    bad "mdl2 default listing renders aligned table without name column (rc=$rc err: $(head -c 200 "$BASE/err"))"
 fi
 
-echo "=== T3: --litellm output (both mode) ==="
+echo "=== mdl3: --litellm output (both mode) ==="
 out="$("$BIN" --litellm "$URL_BOTH" good 2>"$BASE/err")"; rc=$?
 if [[ $rc -eq 0 ]] \
     && grep -q "model_list:" <<<"$out" \
@@ -147,51 +147,51 @@ if [[ $rc -eq 0 ]] \
     && grep -q "model: anthropic/claude-opus-5-6" <<<"$out" \
     && grep -q "api_base: $URL_BOTH" <<<"$out" \
     && grep -q "api_key: os.environ/PROXY_127_0_0_ANTHROPIC_API_KEY" <<<"$out"; then
-    ok "T3 --litellm emits model_list with api_base and derived env var"
+    ok "mdl3 --litellm emits model_list with api_base and derived env var"
 else
-    bad "T3 --litellm emits model_list with api_base and derived env var (rc=$rc err: $(head -c 200 "$BASE/err"))"
+    bad "mdl3 --litellm emits model_list with api_base and derived env var (rc=$rc err: $(head -c 200 "$BASE/err"))"
 fi
 
-echo "=== T4: wrong key fails ==="
+echo "=== mdl4: wrong key fails ==="
 "$BIN" "$URL_BOTH" sk-bad >/dev/null 2>"$BASE/err"; rc=$?
 if [[ $rc -ne 0 ]]; then
-    ok "T4 wrong key exits non-zero"
+    ok "mdl4 wrong key exits non-zero"
 else
-    bad "T4 wrong key exits non-zero (rc=0)"
+    bad "mdl4 wrong key exits non-zero (rc=0)"
 fi
 
-echo "=== T5: bearer-only endpoint (401 -> Bearer retry) ==="
+echo "=== mdl5: bearer-only endpoint (401 -> Bearer retry) ==="
 out="$("$BIN" "$URL_BEARER" good 2>"$BASE/err")"; rc=$?
 if [[ $rc -eq 0 ]] && grep -q "# 2 models from" <<<"$out"; then
-    ok "T5 bearer-only endpoint still lists models (retry works)"
+    ok "mdl5 bearer-only endpoint still lists models (retry works)"
 else
-    bad "T5 bearer-only endpoint still lists models (rc=$rc err: $(head -c 200 "$BASE/err"))"
+    bad "mdl5 bearer-only endpoint still lists models (rc=$rc err: $(head -c 200 "$BASE/err"))"
 fi
 
-echo "=== T6: pagination (page mode) ==="
+echo "=== mdl6: pagination (page mode) ==="
 out="$("$BIN" "$URL_PAGE" good 2>"$BASE/err")"; rc=$?
 if [[ $rc -eq 0 ]] \
     && grep -q "# 3 models from" <<<"$out" \
     && grep -q "claude-sonnet-5-5" <<<"$out"; then
-    ok "T6 pagination collects 3 models including page 2"
+    ok "mdl6 pagination collects 3 models including page 2"
 else
-    bad "T6 pagination collects 3 models including page 2 (rc=$rc err: $(head -c 200 "$BASE/err"))"
+    bad "mdl6 pagination collects 3 models including page 2 (rc=$rc err: $(head -c 200 "$BASE/err"))"
 fi
 
-echo "=== T7: endpoint without scheme rejected ==="
+echo "=== mdl7: endpoint without scheme rejected ==="
 "$BIN" "api.example.com/v1" good >"$BASE/out" 2>"$BASE/err"; rc=$?
 if [[ $rc -ne 0 ]] && grep -qi "scheme" "$BASE/err"; then
-    ok "T7 missing scheme exits non-zero with clear message"
+    ok "mdl7 missing scheme exits non-zero with clear message"
 else
-    bad "T7 missing scheme exits non-zero with clear message (rc=$rc)"
+    bad "mdl7 missing scheme exits non-zero with clear message (rc=$rc)"
 fi
 
-echo "=== T8: missing key with non-tty stdin fails cleanly ==="
+echo "=== mdl8: missing key with non-tty stdin fails cleanly ==="
 "$BIN" "$URL_BOTH" >/dev/null 2>"$BASE/err" </dev/null; rc=$?
 if [[ $rc -ne 0 ]] && grep -q "API key" "$BASE/err"; then
-    ok "T8 key omitted, non-tty stdin: clear error, no hang"
+    ok "mdl8 key omitted, non-tty stdin: clear error, no hang"
 else
-    bad "T8 key omitted, non-tty stdin: clear error, no hang (rc=$rc err: $(head -c 200 "$BASE/err"))"
+    bad "mdl8 key omitted, non-tty stdin: clear error, no hang (rc=$rc err: $(head -c 200 "$BASE/err"))"
 fi
 
 echo

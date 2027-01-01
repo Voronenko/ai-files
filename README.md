@@ -521,61 +521,11 @@ ai-files worktree
 
 ### ai-files update
 
-Update `.ai-files/`, `.claude/`, `.kilo/` directories from `dist/`. This utility handles recursive copying of files and folders, preserves relative symlinks, detects locally modified files, and provides interactive confirmation with diff view.
-
-**Usage:**
 ```bash
-ai-files update [OPTIONS]
+ai-files update <subcommand> [options]
 ```
 
-**Options:**
-
-| Option | Description |
-|--------|-------------|
-| `-s, --source DIR` | Source directory (default: `./dist`) |
-| `-y, --yes` | Automatically overwrite all modified files |
-| `-n, --no` | Skip all modified files (no overwrite) |
-| `--dry-run` | Show what would be done without making changes |
-| `-v, --verbose` | Enable verbose output |
-| `-h, --help` | Show help message |
-
-**Features:**
-- Preserves relative symlinks
-- Detects locally modified files and asks for confirmation with diff
-- Tracks and reports copied, deleted, and skipped files
-- Shows detailed summary of all changes
-
-**Examples:**
-
-Interactive update (asks for each modified file):
-```bash
-ai-files update
-```
-
-Auto-overwrite all changes:
-```bash
-ai-files update -y
-```
-
-Skip all local changes:
-```bash
-ai-files update -n
-```
-
-Preview changes only (dry run):
-```bash
-ai-files update --dry-run
-```
-
-Verbose output with detailed file operations:
-```bash
-ai-files update -v
-```
-
-Update from custom source directory:
-```bash
-ai-files update -s /path/to/custom/dist
-```
+Keeps a repository's ai-files-managed directories in sync and links them into per-agent folders. See [docs/ai-files-update.md](./docs/ai-files-update.md) for the full reference.
 
 ### ai-files setup
 

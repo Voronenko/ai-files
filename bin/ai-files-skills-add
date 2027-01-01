@@ -690,9 +690,6 @@ install_skill() {
         return 0
     else
         error "Failed to install $sanitized_name"
-        if [[ "$YES_MODE" == true ]]; then
-            return 0  # Continue on error in non-interactive mode
-        fi
         return 1
     fi
 }
@@ -924,6 +921,7 @@ execute_install_mode() {
     local target_dir
     local selected_skills=()
     local installed_count=0
+    local failed=0
 
     # Clone repository (only if not already cloned)
     if [[ -z "$pre_discovered_skills" ]]; then
@@ -1006,12 +1004,17 @@ execute_install_mode() {
             set_install_method "$INSTALL_METHOD"
             if install_skill "$skill_name" "$skill_path" "$target_dir"; then
                 ((installed_count++)) || true
+            else
+                ((failed++)) || true
             fi
         fi
     done
 
     echo ""
-    echo "==> Installed $installed_count skill(s) to $target_dir"
+    echo "==> Installed $installed_count skill(s) to $target_dir, $failed failed"
+
+    # Batch always completes; report failures via the exit code (mirrors skills-install).
+    [[ "$failed" -eq 0 ]] || exit "$EXIT_EXPECTED_FAILURE"
 }
 
 #=============================================================================

@@ -85,42 +85,42 @@ LOG="$BASE/claude.log"
 
 run_update() { (cd "$FIX" && python3 bin/ai-files-marketplace-update) >/dev/null 2>&1; }
 
-echo "=== U1-U4: marketplace.json generation ==="
+echo "=== mktu1-mktu4: marketplace.json generation ==="
 rm -f "$FIX/.claude-plugin/marketplace.json"
 run_update
-expect "u1 generates valid JSON" bash -c "jq -e . '$FIX/.claude-plugin/marketplace.json' >/dev/null 2>&1"
+expect "mktu1 generates valid JSON" bash -c "jq -e . '$FIX/.claude-plugin/marketplace.json' >/dev/null 2>&1"
 NAMES="$(jq -r '.plugins[].name' "$FIX/.claude-plugin/marketplace.json" | sort)"
 export NAMES
-expect "u2 plugin set matches groups+individuals (prefix once)" \
+expect "mktu2 plugin set matches groups+individuals (prefix once)" \
     bash -c "printf '%s\n' \"\$NAMES\" | diff - <(printf '%s\n' ai-files-broken-yaml ai-files-dev-swiss-knife ai-files-graphify ai-files-lnav | sort) >/dev/null"
-expect "u3 dev-swiss-knife merges 4 skills incl plantuml" \
+expect "mktu3 dev-swiss-knife merges 4 skills incl plantuml" \
     bash -c "jq -e '.plugins[] | select(.name==\"ai-files-dev-swiss-knife\") | (.skills|length)==4 and (.skills|index(\"./skills/plantuml\")) != null' '$FIX/.claude-plugin/marketplace.json'"
-expect "u4 lnav group merges 2 skills" \
+expect "mktu4 lnav group merges 2 skills" \
     bash -c "jq -e '.plugins[] | select(.name==\"ai-files-lnav\") | (.skills|length)==2' '$FIX/.claude-plugin/marketplace.json'"
-expect "u5 a-template skipped" \
+expect "mktu5 a-template skipped" \
     bash -c "jq -e '[.plugins[].skills[]] | any(. == \"./skills/a-template\") | not' '$FIX/.claude-plugin/marketplace.json'"
-expect "u6 broken-YAML falls back to dir name + default description" \
+expect "mktu6 broken-YAML falls back to dir name + default description" \
     bash -c "jq -e '.plugins[] | select(.name==\"ai-files-broken-yaml\") | .description == \"Skills from broken-yaml\"' '$FIX/.claude-plugin/marketplace.json'"
-expect "u7 metadata fields present" \
+expect "mktu7 metadata fields present" \
     bash -c "jq -e '.name == \"ai-files-skills\" and .owner.name == \"ai-files\" and .[\"\$schema\"] != null' '$FIX/.claude-plugin/marketplace.json'"
 cp "$FIX/.claude-plugin/marketplace.json" "$BASE/before.json"
 run_update
-expect "u8 regeneration is idempotent" cmp -s "$BASE/before.json" "$FIX/.claude-plugin/marketplace.json"
+expect "mktu8 regeneration is idempotent" cmp -s "$BASE/before.json" "$FIX/.claude-plugin/marketplace.json"
 
-echo "=== I1: unattended -y --scope user registers both marketplaces ==="
+echo "=== mkti1: unattended -y --scope user registers both marketplaces ==="
 INS="$FIX/bin/ai-files-marketplace-install"
 : > "$LOG"
 CLAUDE_LOG="$LOG" PATH="$SHIMS:$PATH" "$INS" --yes --scope user >/dev/null 2>&1
-expect "i1 exits 0" test $? -eq 0
-expect "i1 adds github shorthand with user scope" \
+expect "mkti1 exits 0" test $? -eq 0
+expect "mkti1 adds github shorthand with user scope" \
     bash -c "grep -Fxq 'plugin marketplace add acme/ai-files --scope user' '$LOG'"
-expect "i1 adds vendor marketplace url" \
+expect "mkti1 adds vendor marketplace url" \
     bash -c "grep -Fxq \"plugin marketplace add $VENDOR_URL --scope user\" '$LOG'"
-expect "i1 ends with marketplace list" \
+expect "mkti1 ends with marketplace list" \
     bash -c "grep -Fxq 'plugin marketplace list' '$LOG'"
-expect "i1 exactly two add calls" test "$(grep -c 'marketplace add' "$LOG")" -eq 2
+expect "mkti1 exactly two add calls" test "$(grep -c 'marketplace add' "$LOG")" -eq 2
 
-echo "=== I2: non-github remote falls back to local repo path ==="
+echo "=== mkti2: non-github remote falls back to local repo path ==="
 FIX2="$BASE/nothub"
 mkdir -p "$FIX2/bin"
 cp "$REPO_ROOT/bin/ai-files-marketplace-install" "$FIX2/bin/"
@@ -128,43 +128,43 @@ git -C "$FIX2" init -q
 git -C "$FIX2" remote add origin "https://example.com/org/repo.git"
 : > "$LOG"
 CLAUDE_LOG="$LOG" PATH="$SHIMS:$PATH" "$FIX2/bin/ai-files-marketplace-install" -y >/dev/null 2>&1
-expect "i2 adds local repository path instead of shorthand" \
+expect "mkti2 adds local repository path instead of shorthand" \
     bash -c "grep -Fq \"plugin marketplace add $FIX2 --scope project\" '$LOG'"
 
-echo "=== I3: interactive y/y equals -y with default scope project ==="
+echo "=== mkti3: interactive y/y equals -y with default scope project ==="
 : > "$LOG"
 printf 'y\ny\n' | CLAUDE_LOG="$LOG" PATH="$SHIMS:$PATH" "$INS" >/dev/null 2>&1
-expect "i3 rc0 and both adds use project scope" \
+expect "mkti3 rc0 and both adds use project scope" \
     bash -c "test \$(grep -c 'marketplace add .* --scope project' '$LOG') -eq 2"
 
-echo "=== I4: answering n/n performs zero registrations ==="
+echo "=== mkti4: answering n/n performs zero registrations ==="
 : > "$LOG"
 printf 'n\nn\n' | CLAUDE_LOG="$LOG" PATH="$SHIMS:$PATH" "$INS" >/dev/null 2>&1
-expect "i4 exits 0" test $? -eq 0
-expect "i4 zero add calls, list still shown" \
+expect "mkti4 exits 0" test $? -eq 0
+expect "mkti4 zero add calls, list still shown" \
     bash -c "test \$(grep -c 'marketplace add' '$LOG') -eq 0 && grep -Fq 'plugin marketplace list' '$LOG'"
 
-echo "=== I5: failed registrations propagate to exit code ==="
+echo "=== mkti5: failed registrations propagate to exit code ==="
 : > "$LOG"
 ERR_OUT=$(FAKE_CLAUDE_FAIL=1 CLAUDE_LOG="$LOG" PATH="$SHIMS:$PATH" "$INS" -y 2>&1 </dev/null)
 RC=$?
-expect "i5 exits non-zero on failed adds" test $RC -ne 0
+expect "mkti5 exits non-zero on failed adds" test $RC -ne 0
 COUNT=$(printf '%s' "$ERR_OUT" | grep -c 'Failed to register')
 export COUNT
-expect "i5 both failure markers emitted on stderr" \
+expect "mkti5 both failure markers emitted on stderr" \
     bash -c "test \"\$COUNT\" -ge 2"
 
-echo "=== I6: option validation ==="
+echo "=== mkti6: option validation ==="
 "$INS" --bogus >/dev/null 2>&1
-expect "i6 unknown option rejected" test $? -ne 0
+expect "mkti6 unknown option rejected" test $? -ne 0
 "$INS" --scope >/dev/null 2>&1
-expect "i6 --scope without value rejected" test $? -ne 0
+expect "mkti6 --scope without value rejected" test $? -ne 0
 "$INS" --scope bogus >/dev/null 2>&1
-expect "i6 invalid scope rejected" test $? -ne 0
+expect "mkti6 invalid scope rejected" test $? -ne 0
 "$INS" --help >/dev/null 2>&1
-expect "i6 --help exits 0" test $? -eq 0
+expect "mkti6 --help exits 0" test $? -eq 0
 
-echo "=== I7: missing claude CLI fails fast ==="
+echo "=== mkti7: missing claude CLI fails fast ==="
 NOCLAUDE="$BASE/noclaudefix"
 mkdir -p "$NOCLAUDE/bin"
 cp "$REPO_ROOT/bin/ai-files-marketplace-install" "$NOCLAUDE/bin/"
@@ -174,19 +174,19 @@ ln -sf "$(command -v sed)" "$GITONLY/sed"
 ln -sf /usr/bin/env "$GITONLY/env"
 ln -sf "$(command -v bash)" "$GITONLY/bash"
 (cd "$NOCLAUDE" && PATH="$GITONLY" "$NOCLAUDE/bin/ai-files-marketplace-install" -y >/dev/null 2>&1)
-expect "i7 exits non-zero without claude" test $? -ne 0
+expect "mkti7 exits non-zero without claude" test $? -ne 0
 
-echo "=== D: dispatcher routing ==="
+echo "=== mktd1: dispatcher routing ==="
 DISP="$FIX/bin/ai-files-marketplace"
 "$DISP" help >/dev/null 2>&1
-expect "d1 help exits 0" test $? -eq 0
+expect "mktd1 help exits 0" test $? -eq 0
 "$DISP" frobnicate >/dev/null 2>&1
-expect "d2 unknown command exits 1" test $? -ne 0
+expect "mktd2 unknown command exits 1" test $? -ne 0
 "$DISP" install --help >/dev/null 2>&1
-expect "d3 install --help passthrough exits 0" test $? -eq 0
+expect "mktd3 install --help passthrough exits 0" test $? -eq 0
 rm -f "$FIX/.claude-plugin/marketplace.json"
 (cd "$FIX" && "$DISP" update) >/dev/null 2>&1
-expect "d4 update passthrough regenerates json" \
+expect "mktd4 update passthrough regenerates json" \
     bash -c "jq -e . '$FIX/.claude-plugin/marketplace.json' >/dev/null 2>&1"
 
 echo ""

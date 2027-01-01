@@ -1,0 +1,460 @@
+# Test scenarios
+
+The `tests/` directory holds 26 bash suites that validate the `bin/` tool family of this repo (MCP config writer, setup/update pipelines, skills tooling, hostsupdater, doctor, merge helpers). Every scenario carries a **three-letter ID prefix bound to the binary under test**, followed by its number — e.g. `doc3`, `hos21`, `mcp12b`. Numbers are stable; the prefix makes IDs unambiguous across suites, so an ID doubles as a grep key into CI logs.
+
+- how-to-run-one-suite:: `bash tests/test-doctor.sh`
+- how-to-run-them-all:: `bash tests/run-tests.sh && for s in tests/test-*.sh; do bash "$s"; done`
+- id-format:: `<three-letter prefix><number>[b]` — lowercase; three suites carry a family letter after the prefix (`updf/updl/…`, `mktu/mkti/mktd`, `obac`) because one suite tests several subcommands
+- conventions:: every suite is self-cleaning (mktemp workspace), prints `PASS: <id> …` / `FAIL: <id> …` lines plus a final `PASS=<n> FAIL=<m>` tally, and exits 1 on any failure
+- ci:: `.github/workflows/tests.yml` installs PyYAML / yq / mcp-memory-service (pipx) / specify-cli / jq, then runs each `tests/*.sh` with `tee reports/<suite>.log`, converts all logs via `tests/junit-report.py` into `reports/junit.xml` (JUnit XML + step summary, `dorny/test-reporter` for the Tests tab)
+- grep-example:: `grep doc3 reports/test-doctor.log` — the label text after `PASS:`/`FAIL:` is free text for the converter, so IDs never break parsing
+- plan:: [[test-id-prefixes]] — the rename plan behind these IDs
+
+- **run-tests.sh — ai-files-mcp integration matrix**
+    - file:: tests/run-tests.sh
+    - prefix:: mcp
+    - binary:: bin/ai-files-mcp (plus bin/ai-files-setup and bin/ai-files-config where noted)
+    - run-notes:: needs jq, git, python3; mcp15 skips without sqlite3; mcp22 skips without the mcp-memory-service pipx env; everything else hermetic
+    - `mcp1` — fresh repo, built-in add writes all three configs — `add repo-memory` produces valid `.mcp.json` (stdio + autoApprove), V2-shaped `opencode.json` (mcp.servers, no enabled/codemode, legacy protocol) and converted `zcode.json`
+    - `mcp2` — add-json + remove apply to all three files — an HTTP server added via `add-json` lands in and is removed from all three configs, leaving repo-memory intact
+    - `mcp3` — drift detection via list + repair via sync — deleting the zcode entry shows `-` in `mcp list`, and `sync -y` restores it to full ✓
+    - `mcp4` — secondary-only servers reported, untouched by sync — a server present only in zcode is reported by sync but never deleted
+    - `mcp5` — sibling keys preserved in pre-populated opencode.json — permission/lsp/`$schema` keys survive an `add`
+    - `mcp6` — non-nested shared-memory is a no-op — plain `shared-memory` exits 0; `--check` exits 1
+    - `mcp7` — nested checkout registers directly on shared DB — a repo cloned inside a dir named after its remote uses `../.ai-files-shared/memory.db` in primary + opencode
+    - `mcp8` — migration rewrites legacy default paths + copies db — `<repo>/<clone>` legacy `.ai-files/memory.db` paths are rewritten to the shared dir, db snapshotted (sqlite3 or raw copy), custom paths left alone
+    - `mcp8b` — mismatched remote name is NOT a nested checkout — a clone whose remote differs from the parent dir name gets no shared-memory migration (no-op exit 0, `--check` exit 1)
+    - `mcp9` — unknown bare name rejected with hint — `add nope` fails and the error lists the known registrable names
+    - `mcp11` — custom servers via full 'add --transport' CLI (parser regression) — `add --transport http/stdio …` terminates (no parser loop), writes env+args into all three configs, list shows full sync
+    - `mcp10` — ai-files-setup smoke run — `ai-files-setup` exits 0, prints `[6/7]`/`[7/7]` steps, its catalog probe works, and declining everything leaves no config files behind
+    - `mcp12` — re-sync preserves secondary disabled flag (V2) — `disabled: true` survives drift repair, the stale command is regenerated, and a second sync reports "already in sync" (no churn)
+    - `mcp12b` — legacy flat enabled:false migrates to V2 disabled:true — a V1 flat opencode entry is translated and the flat key deleted
+    - `mcp13` — remove asks for confirmation (-y bypasses) — answering `n` aborts, `--dry-run` touches nothing, `-y` removes from all three files
+    - `mcp14` — pre-flight validation blocks partial multi-file updates — an invalid opencode.json fails the whole `add` before the primary is written; fixing it makes the add succeed
+    - `mcp15` — db migration snapshot opens as valid sqlite with data — the migrated shared db contains the original rows and no -shm/-wal files (SKIP without sqlite3)
+    - `mcp16` — memory-path env-driven rewrite + git-config pin — `memory-path` seeds/pins `aifiles.memory-db-path`, rewrites all three configs to `MCP_MEMORY_SQLITE_PATH`, detects drift (exit 1), and treats relative paths as equivalent
+    - `mcp17` — memory-path repairs drift from stored value (no env) — a hand-edited zcode path is detected and restored to the git-config-pinned path
+    - `mcp18` — import offered+run when path changes and both DBs exist — switching the db path merges old→new with dedup (3 rows), provenance tags, merge_id metadata, complete edges only, beliefs, FTS coverage
+    - `mcp19` — standalone memory-import (dry-run default, --execute, errors) — default is a dry-run (target unchanged), `--execute` merges with dedup, omitted target defaults to the configured db, missing source/target fail
+    - `mcp20` — aifiles.memory-db-path managed via ai-files-config — `set`/`get`/`unset` round-trip the git config key; unknown keys rejected
+    - `mcp21` — ai-files-setup realigns via memory-path (drift prompt, decline-safe) — with a conflicting env path, setup reaches the drift prompt, declines on EOF, and leaves configs untouched
+    - `mcp22` — memory-import SERVICE mode via pipx env (embedding copy) — through the pipx venv the helper picks service mode, dedups rows and copies 384-dim embeddings with rowid remap (SKIP without pipx env)
+    - `mcp23` — junit-report converter produces valid JUnit XML — a fake log converts to testsuites XML with correct counts, XML-escaping round-trip, and a summary table; missing logs are rejected
+    - `mcp24` — alwaysLoad propagates to secondaries + drift via list/sync/--check — codegraph's `alwaysLoad` reaches opencode/zcode (autoApprove stays primary-only); deleting it trips `sync --check` (exit 1) and `list` shows `~`, sync restores it
+    - `mcp25` — sync --check is read-only (no creation, no writes) — with absent secondaries, `--check` reports drift (exit 1) but creates no files and leaves `.mcp.json` byte-identical
+    - `mcp26` — --force shares memory DB + session files at any path (merge, no override) — forced migration at a non-nested path rewrites configs, keeps pre-existing shared db/sessions, merges unique session files, symlinks `.ai-files/sessions`, repins the git config, and is idempotent on rerun
+
+- **test-mcp-list.sh — `ai-files mcp list` output formatting**
+    - file:: tests/test-mcp-list.sh
+    - prefix:: mls
+    - binary:: bin/ai-files (mcp list, via the repo dispatcher)
+    - run-notes:: needs git; registers the four built-in servers in a temp repo
+    - `mls1` — list shows LOAD column — the header includes the LOAD marker for always-load servers
+    - `mls2` — codegraph marked (A) — the always-load server is annotated `(A)` in its row
+    - `mls3` — optional servers marked ( ) — graphify, repo-memory and ssh-manager each show the `( )` optional marker
+    - `mls4` — ticks present — per-config sync columns render the ✓ character
+
+- **test-mcp-wrapper-setup.sh — MCP wrapper setup() contract**
+    - file:: tests/test-mcp-wrapper-setup.sh
+    - prefix:: mws
+    - binary:: mcp-servers/examples/mcp-server-wrapper.example (same setup() ships in the keyfile wrappers)
+    - run-notes:: needs git; mws3 additionally needs jq + the repo `bin/ai-files` (SKIP otherwise); `ai-files` is stubbed to record its arguments
+    - `mws1` — .ai-files + wrapper on PATH → registers bare filename — setup calls `mcp add --transport stdio mcp-server-wrapper <bare filename>` and prints the success message
+    - `mws2` — .ai-files + wrapper invoked off PATH → registers absolute path — when the same basename resolves elsewhere on PATH, the absolute script path is registered instead
+    - `mws3` — real ai-files CLI writes all three configs — with the real CLI, `.mcp.json`/`opencode.json`/`zcode.json` all gain the wrapper entry with no env/secrets embedded
+    - `mws4` — no .ai-files → prints copy-paste snippets — without `.ai-files/`, setup prints ready-to-paste JSON snippets for all three config files, carrying the absolute wrapper path
+    - `mws5` — server name derives from filename (-mcp-server stripped) — `puls-jira-mcp-server` registers as `puls-jira` (bare filename on PATH)
+
+- **test-doctor.sh — ai-files-doctor drift detection & repair**
+    - file:: tests/test-doctor.sh
+    - prefix:: doc
+    - binary:: bin/ai-files-doctor
+    - run-notes:: needs jq, git, python3 (sqlite fixture builder); mirrors the real ansible drift case
+    - `doc1` — doctor reports drift anomalies — exit 1 with missing `.ai-files` db, misplaced shared dir INSIDE the repo, dead config paths, empty parent orphan, and an absorb recommendation
+    - `doc2` — doctor --dry-run changes nothing — steps are listed ("would: …") but no db, sessions or dirs are touched
+    - `doc3` — doctor --fix -y absorbs and repoints — the misplaced shared dir is absorbed into `.ai-files/` (2 memories), sessions merged, all three configs repointed with no stale path, misplaced dir archived then removed, parent orphan gone, git pin set
+    - `doc4` — doctor clean after fix — exit 0 and "no structural anomalies" after the absorb
+    - `doc5` — legit shared mode is NOT an anomaly — a proper `../.ai-files-shared` layout with symlinked sessions exits 0 and is recognized as shared memory mode
+    - `doc6` — clean per-repo layout — a plain `.ai-files/memory.db` repo exits 0
+    - `doc7` — promote recommended + applied when parent shared in use — with a live parent shared db, `--fix --promote` merges child db into it (1+3=4 rows), promotes sessions, symlinks them, and leaves the repo clean
+
+- **test-ai-files-models.sh — ai-files-models listing & LiteLLM output**
+    - file:: tests/test-ai-files-models.sh
+    - prefix:: mdl
+    - binary:: bin/ai-files-models
+    - run-notes:: hermetic — a local python3 mock HTTP server plays the proxy (both/bearer/page modes); no network
+    - `mdl1` — --help exits 0
+    - `mdl2` — default listing as aligned table — aligned columns with pricing, the redundant name column suppressed when name==id, vision modality shown
+    - `mdl3` — --litellm output — emits `model_list:` with model_name/model, api_base and the derived `PROXY_…_API_KEY` env var reference
+    - `mdl4` — wrong key fails — a bad key exits non-zero
+    - `mdl5` — bearer-only endpoint (401 → Bearer retry) — x-api-key 401 triggers the Bearer retry and still lists models
+    - `mdl6` — pagination — `?after=` pages are followed; all 3 models collected
+    - `mdl7` — endpoint without scheme rejected — exit non-zero with a clear scheme error
+    - `mdl8` — missing key with non-tty stdin fails cleanly — clear "API key" error, no hang
+
+- **test-config.sh — ai-files config list/get/set/unset + unattended setup**
+    - file:: tests/test-config.sh
+    - prefix:: cfg
+    - binary:: bin/ai-files-config
+    - run-notes:: needs git, jq; every setup invocation is unattended with stdin `</dev/null`; a fake obsidian CLI and a git-only PATH prove prompt-freedom
+    - `cfg1` — list on clean repo shows header + NOT SET hints — the aifiles config header and a `vault-session-default-path … NOT SET` hint
+    - `cfg2` — set/get round-trip + unknown key rejection — vault and slug round-trip; unknown keys fail with the known-keys list; unset removes and double-unset reports "not set"
+    - `cfg3` — unattended setup, fully explicit, WITHOUT obsidian on PATH — all five keys stored from explicit flags on a git-only PATH
+    - `cfg4` — minimal unattended derives paths from origin remote — default/session/memory paths derived with the slug-less formula; slug skipped when unknown
+    - `cfg5` — preset memory-path preference survives re-run — a pre-set custom memory path is kept by a later setup
+    - `cfg6` — -y without any vault fails with actionable hint — non-zero exit, `--vault` hint, config left empty
+    - `cfg7` — rerun is idempotent — a second explicit setup keeps all values
+    - `cfg8` — help documents unattended options — `--project-slug`, `-y/--yes`, `setup --help` all documented
+    - `cfg9` — unknown setup option rejected
+
+- **test-setup.sh — ai-files-setup graphify step-4 behavior**
+    - file:: tests/test-setup.sh
+    - prefix:: stp
+    - binary:: bin/ai-files-setup (steps 4–7)
+    - run-notes:: hermetic — `graphify` and `ai-files` are recording stubs on a minimal PATH; stdin piped or /dev/null so prompts become EOF default-no
+    - `stp1` — fresh repo, answers yes — hooks installed, graph indexed — `graphify hook install` + `ai-files graphify .` invoked, both success messages printed
+    - `stp2` — hooks installed + graph present — both checks short-circuit — no re-install, no re-index, "already installed"/"graph exists" reported
+    - `stp3` — graphify binary absent — skip messages, no crash — backend selection, hook check and indexing are each skipped with a notice; graphify never invoked
+    - `stp4` — answers no — both offers declined, nothing invoked — skip messages shown, stub log stays empty of graphify calls
+    - `stp5` — help documents the new step-4 actions — hook install, indexing command and `--shared-memory` in `-h`
+    - `stp6` — --shared-memory forces the proposal at a non-nested path — without the flag: no proposal, no migration; with it: forced proposal printed and `ai-files mcp shared-memory -y --force` invoked
+        - `stp6b` — with-flag half of stp6 — forced proposal + forced migration assertions
+    - `stp7` — generated tooling folders offered for ignoring (step 7) — `.agents/`, `.codegraph/`, `graphify-out/` listed and, on yes, written into `.gitignore`
+
+- **test-update.sh — ai-files-update files/link-* pipeline**
+    - file:: tests/test-update.sh
+    - prefix:: upd + family letter (f=files, l=link-claude, k=link-kilo, o=link-opencode, a=link-agents, s=link-specify, d=dispatch)
+    - binary:: bin/ai-files-update
+    - run-notes:: needs git, rsync; runs against a fixture dist/ tree (includes OMO slim overrides); `GIT_CONFIG_GLOBAL=/dev/null` isolates host excludes
+    - `updf1` — files -s populates .ai-files from dist — VERSION/skills copied, dotclaude nested symlink preserved
+    - `updf2` — dry-run leaves modified untracked file untouched — local edit kept, "DRY RUN" announced
+    - `updf3` — git-tracked modified file skipped even with -y — local edit kept with a "Skipping git-tracked file" notice
+    - `updf4` — untracked modified file overwritten with -y — dist content restored
+    - `updf5` — protected dirs and memory.db survive — sessions/ and memory.db never touched by sync
+    - `updf6` — runtime artifacts untouched, never removal candidates — .opencode/.kilo node_modules kept and not suggested for `rm`
+    - `updf7` — target-only files become removal suggestions, kept on disk — stale file reported as `rm "…"` but still present
+    - `updf8` — missing source exits non-zero
+        - `updf9` — --source without value rejected cleanly — exit 1 with "requires a directory argument"
+    - `updf10` — root AGENTS.md/CLAUDE.md copied only when missing — own files kept, skips reported
+    - `updl1` — link-claude — commands/skills linked relatively (nested symlinks re-resolved), vendored skills unlisted, agents opt-in, settings.local.json copied not symlinked
+    - `updl2` — vendored name clash gets namespace suffix — `vendor/tool` and `other/tool` link as `tool-vendor`/`tool-other`
+    - `updl3` — rerun idempotent + stray flagged — stray `.claude/stray.md` suggested for removal but kept
+    - `updl4` — dry-run creates nothing — `.claude` absent, "Would create directory" preview
+    - `updl5` — modified settings.local.json survives -y — local copy kept with a warning
+    - `updl6` — legacy settings.local.json symlink converted to real copy
+    - `updl7` — interactive y overwrites modified settings.local.json
+    - `updk1` — link-kilo — dotkilo file, rules and default skill linked
+    - `updk2` — .kilo/skills as symlink skips individual linking — pre-existing dir symlink left alone
+    - `updk3` — node_modules symlink leftovers warned, kept
+    - `updo1` — link-opencode — dotopencode file, commands, rules and default skill linked
+    - `updo3` — OMO nested prompt overrides (oh-my-opencode-slim) — overrides readable through the synced symlink, source stays a regular file, no broken links, idempotent rerun, machine-global warehouse never provisioned, dir symlink relative into client-local `.ai-files`
+    - `updo2` — runtime artifacts skipped in candidate scan — package.json kept and unflagged
+    - `upda1` — link-agents — warehouse agent linked relatively, opt-in agent NOT linked, skills/rules/commands linked; rerun keeps opt-in agent unflagged, stray flagged
+        - `upda2` — dry-run creates no .agents
+    - `upds1` — link-specify — real `.specify` dir, shared children linked, memory copied once
+    - `upds2` — local memory edits survive reruns
+    - `upds3` — legacy .specify symlink migrated under -y — replaced by real dir with linked children
+    - `upds4` — dry-run creates nothing — `.specify` absent
+    - `updd1` — dispatch — global opts before the subcommand honored
+        - `updd2` — unknown subcommand rejected (exit 1)
+        - `updd3` — help exits 0
+        - `updd4` — docs guard — every subcommand from `update help` has a table row in docs/ai-files-update.md
+
+- **test-graphify.sh — ai-files-graphify wrapper contract**
+    - file:: tests/test-graphify.sh
+    - prefix:: grf
+    - binary:: bin/ai-files-graphify
+    - run-notes:: hermetic — GRAPHIFY_BIN points at a recording stub; real graphify never runs; needs git
+    - `grf1` — bare path (extract) gets backend+model injected — `--backend`/`--model` from git config appended after the path
+    - `grf2` — LLM subcommands injected, others passthrough — extract/label/cluster-only get flags; hook install/update/query/version/install pass through untouched
+    - `grf3` — explicit flags never doubled — user-provided `--backend`/`--model=` kept single, config value not added
+    - `grf4` — ollama backends export OLLAMA_API_KEY, others do not — ollama-local and builtin ollama set it, claude leaves it unset
+    - `grf5` — no git config (or no repo) = plain passthrough — nothing injected
+
+- **test-hostsupdater.sh — hostsupdater CLI (hosts alias manager)**
+    - file:: tests/test-hostsupdater.sh
+    - prefix:: hos
+    - binary:: bin/hostsupdater
+    - run-notes:: runs as any user; hos25 SKIPs when root or when passwordless sudo exists; HOSTALIAS_BACKUP_DIR sandboxed
+    - `hos1` — no args prints full help, exit 0 — all sections, commands documented, `remove-all` gone
+    - `hos2` — --help, help command and -V — full text, GLOBAL OPTIONS, version string
+    - `hos3` — usage errors exit 2 — unknown command, `list <ip>`, `remove-all`, invalid ip/name, ip-like name
+    - `hos4` — list shows entries as line-no/ip/names/comment — physical line numbers, trailing comment, ipv6 canonicalized
+    - `hos5` — list hides comments/blanks unless -a — default hides, `-a` shows comment/blank/VAGRANT lines with numbering
+    - `hos6` — add new ip appends and creates a backup of the original — timestamped backup holds the pre-change file
+    - `hos7` — add merges onto existing line, comment preserved
+    - `hos8` — multi-name add, partial merge — both names on a new line; a later add merges only the missing name
+    - `hos9` — re-add is a no-op, file and backups untouched
+    - `hos10` — remove one name keeps rest + comment
+    - `hos11` — removing the last name drops the line
+    - `hos12` — removing an absent name is a no-op
+    - `hos13` — 'localhost' is protected without --force — refused with the line intact; `--force` removes it
+    - `hos14` — protected IPs 127.0.0.1, 127.0.1.1, ::1 — refused unless forced; alias removal from a protected ip allowed
+    - `hos15` — remove <ip> drops all its lines, keeps others — duplicate lines for one ip all removed
+    - `hos16` — remove <ip> on absent ip is a no-op
+    - `hos17` — remove <name> strips from every line — emptied lines deleted, others intact
+    - `hos18` — command aliases — `update` adds, `rm`/`delete` remove
+    - `hos19` — -c tags and updates the HOSTALIAS marker — tag set on add, updated in place on re-add
+    - `hos20` — -c is never forced onto foreign comments — VAGRANT comment untouched, no HOSTALIAS injected
+    - `hos21` — --dry-run writes and backs up nothing — before or after the command, read-only target shows the `sudo tee -a` fallback, would-be result printed
+    - `hos22` — global options both positions, env default, equals form — `-a` before/after, HOSTALIAS_FILE, `--file=`, `-y`
+    - `hos23` — names are case-insensitive, stored lowercase — re-add in other case is a no-op
+    - `hos24` — append fixes a missing trailing newline
+    - `hos25` — unwritable file without passwordless sudo exits 1 — permission error, file content untouched (SKIP as root / with passwordless sudo)
+
+- **test-marketplace.sh — marketplace tooling (update/install/dispatch)**
+    - file:: tests/test-marketplace.sh
+    - prefix:: mkt + family letter (u=marketplace-update, i=marketplace-install, d=dispatcher)
+    - binary:: bin/ai-files-marketplace{-install,-update}
+    - run-notes:: needs git, jq, python3 + PyYAML; a fake `claude` CLI records registration calls
+    - `mktu1` — generates valid JSON — marketplace.json parses
+        - `mktu2` — plugin set matches groups+individuals (prefix once)
+        - `mktu3` — dev-swiss-knife merges 4 skills incl plantuml
+        - `mktu4` — lnav group merges 2 skills
+        - `mktu5` — a-template (SKIP_SKILLS member) skipped
+        - `mktu6` — broken-YAML falls back to dir name + default description
+        - `mktu7` — metadata fields present (name, owner, $schema)
+        - `mktu8` — regeneration is idempotent (byte-identical)
+    - `mkti1` — unattended -y --scope user registers both marketplaces — acme shorthand + vendor URL, ending with `marketplace list`, exactly two adds
+    - `mkti2` — non-github remote falls back to local repo path — adds the local checkout path with project scope
+    - `mkti3` — interactive y/y equals -y with default scope project
+    - `mkti4` — answering n/n performs zero registrations — no add calls, list still shown
+    - `mkti5` — failed registrations propagate to exit code — injected claude failure → non-zero + two "Failed to register" markers on stderr
+    - `mkti6` — option validation — unknown option, `--scope` without value, invalid scope rejected; `--help` exits 0
+    - `mkti7` — missing claude CLI fails fast — non-zero on a git-only PATH
+    - `mktd1` — dispatcher routing — `help` exits 0
+        - `mktd2` — unknown command exits 1
+        - `mktd3` — `install --help` passthrough exits 0
+        - `mktd4` — `update` passthrough regenerates the json
+
+- **test-agents-cli.sh — agent enable/disable/add/remove family**
+    - file:: tests/test-agents-cli.sh
+    - prefix:: agt
+    - binary:: bin/ai-files-agent-enable / -disable / ai-files-agents-add / -remove
+    - run-notes:: hermetic fixture with an agent warehouse incl. a colliding leaf name across namespaces
+    - `agt1` — enable (qualified name) creates 4 relative symlinks, idempotent — links resolve to the warehouse file, rerun reports "Already enabled" with no churn
+    - `agt2` — --claude-only links one dir; two --only flags rejected — exactly one link; conflicting flags exit 3
+    - `agt3` — disable removes all links; no-op disable exits 0 — "not linked in any target" notice
+    - `agt4` — bare leaf resolution — unique resolves, ambiguous errors — unique leaf links 4; `debugger` (two namespaces) exits 1 listing candidates and links nothing; unknown agent lists available
+    - `agt5` — agents-add from a local git repo — `--list` filters non-agent files, `--all --yes` installs flat + hints activation, re-add with `--yes` is silent and last-wins, unknown `--agent` exits 5
+    - `agt6` — agents-remove unlinks + deletes; unknown name exits 1
+    - `agt7` — disable removes legacy namespace dir symlink — with a "legacy namespace link" warning
+
+- **test-obsidian-add.sh — ai-files-obsidian-add against a real vault**
+    - file:: tests/test-obsidian-add.sh
+    - prefix:: oba (script scenarios) / obac (Obsidian CLI canaries)
+    - binary:: bin/ai-files-obsidian-add
+    - run-notes:: LOCAL-ONLY — needs the Obsidian app, the `obsidian-add` helper and vault PL; the whole suite self-skips where they are absent (GitHub CI); touches only two approved scratch paths in vault PL
+    - `oba0` — suite target bin/ai-files-obsidian-add is executable
+    - `obac1` — obsidian vaults lists vault PL row — `vaults verbose` TSV
+        - `obac2` — vault=PL vault info=path returns a usable vault directory
+        - `obac3` — kv file path=<existing> returns TSV hit on line 1
+        - `obac4` — kv file path=<missing> yields Error line, no false hit
+    - `oba1` — --help exits 0 and prints usage
+        - `oba2` — no arguments exits 64 (EX_USAGE)
+        - `oba3` — nonexistent input file exits 66 (EX_NOINPUT)
+        - `oba4` — unknown option exits 64
+        - `oba5` — directory with zero .md files exits 66
+    - `oba6` — single-file add: rc 0, Added:, note created
+        - `oba7` — note content preserved
+        - `oba8` — frontmatter tags: session + repo- + user tags, with Tags: line
+    - `oba9` — memory-file add: rc 0, note created with content
+        - `oba10` — memory file tagged memory (not session) plus repo tag
+    - `oba11` — re-add detects EXISTS and auto-approves (non-interactive)
+        - `oba12` — existing note overwritten with modified source content
+        - `oba13` — -y re-add: same auto-approve outcome, note updated
+    - `oba14` — -n custom-name creates custom-name.md
+    - `oba15` — fresh repo: AI_FILES_VAULT=PL env resolves vault
+        - `oba16` — fresh repo: git config aifiles.vault resolves vault
+        - `oba17` — no vault anywhere: exit 64 with vault-required error on stderr
+    - `oba18` — AI_FILES_VAULT_DEFAULT_PATH env sets default path
+        - `oba19` — aifiles.vault-default-path sets default path
+        - `oba20` — session file uses aifiles.vault-session-default-path
+        - `oba21` — memory file uses aifiles.vault-memory-default-path
+        - `oba22` — memory file falls back to vault-default-path + /memory
+        - `oba23` — no path config: auto-discovers pages/repo-<slug>
+    - `oba24` — directory add with -y: Found 2 markdown file(s), Adding all files
+        - `oba25` — both batch notes exist under resolved path
+
+- **test-obsidian-wrapper.sh — bin/wrappers/obsidian**
+    - file:: tests/test-obsidian-wrapper.sh
+    - prefix:: obw
+    - binary:: bin/wrappers/obsidian
+    - run-notes:: needs jq; runs against a fake backend emitting exact Obsidian 1.15.1 update noise; obw5/obw6 self-skip when /usr/bin/obsidian exists (covered on CI)
+    - `obw1` — stdout noise filtered, real TSV passes — GPU/update-log noise gone, TSV rows intact
+    - `obw2` — JSON payload still valid after filtering
+    - `obw3` — app exit code passes through pipefail — exit 3 preserved
+    - `obw4` — stderr noise filtered, genuine stderr kept
+    - `obw5` — AppImage fallback — highest version wins — newest non-arm64 AppImage picked (SKIP when /usr/bin/obsidian present)
+    - `obw6` — resolution failure exits non-zero with stderr message — "no Obsidian CLI found", empty stdout (SKIP when /usr/bin/obsidian present)
+
+- **test-omo-dist.sh — OMO dist pipeline**
+    - file:: tests/test-omo-dist.sh
+    - prefix:: omo
+    - binary:: make prepare-dist / create-symlinks (the oh-my-opencode-slim pipeline)
+    - run-notes:: needs make; skips without the OMO warehouse in config/opencode/; runs the real make targets against the live, gitignored dist/
+    - `omo1` — prepare-dist overlays project/ into dotopencode — delegation-only prompt present; machine-global warehouse, its jsonc and its prompt overrides all excluded
+    - `omo2` — create-symlinks idempotent, entry linked into dist/.opencode — no self-referential or dangling links inside dotopencode; prompt dir resolves
+
+- **test-session-merge.sh — ai-files-session-merge**
+    - file:: tests/test-session-merge.sh
+    - prefix:: ssm
+    - binary:: bin/ai-files-session-merge
+    - run-notes:: fully hermetic temp dirs
+    - `ssm1` — missing files are copied — incl. the `.current-session` dotfile; "Copied 3 file(s)" reported
+    - `ssm2` — name clash, import newer → import wins
+    - `ssm3` — name clash, master newer → kept — "kept 3" reported
+    - `ssm4` — dry-run changes nothing — would-copy listed, no file created
+    - `ssm5` — import side without sessions dir → graceful no-op — exit 0, "nothing to merge"
+    - `ssm6` — master without sessions dir → created
+    - `ssm7` — master sessions symlink → refused — non-zero exit with "refusing" message
+
+- **test-memory-merge.sh — ai-files-memory-merge**
+    - file:: tests/test-memory-merge.sh
+    - prefix:: mem
+    - binary:: bin/ai-files-memory-merge
+    - run-notes:: hermetic — synthetic sqlite fixtures, no memory CLI, runs anywhere incl. CI; hard exit-on-fail assertions (no ok/bad counters), final `PASS=3 FAIL=0`
+    - `mem1` — hash-dedup merge + sessions (newer mtime wins) — 2+1 rows dedup to 3, import-only session merged, newer shared session overwrites, master session kept
+    - `mem2` — db-less master seeded (snapshot) + dry-run no-op — dry-run creates nothing; real run seeds db (2 rows) and sessions
+    - `mem3` — sessions-only merge leaves db untouched — bare import dir merges sessions only; row count unchanged
+
+- **test-skill-enable.sh — ai-files-skill-enable**
+    - file:: tests/test-skill-enable.sh
+    - prefix:: sen
+    - binary:: bin/ai-files-skill-enable
+    - run-notes:: hermetic minimal fixture (only `.claude` pre-created)
+    - `sen1` — default links into all four agent dirs — resolved, relative symlinks
+    - `sen2` — --kilo-only touches exactly kilo — other agent dirs untouched
+    - `sen3` — scoped flags are mutually exclusive — non-zero exit
+    - `sen4` — rerun reports Already enabled without churn — link target unchanged
+    - `sen5` — wrong-target symlink is replaced — "Replacing:" announced
+    - `sen6` — real directory occupying target path refused — exit 3, "not a symlink"
+    - `sen7` — broken symlink repaired — resolves to the correct source
+    - `sen8` — unknown skill lists available and exits 1
+    - `sen9` — ambiguous leaf name aborts with candidates — "Multiple matches"
+    - `sen10` — dotclaude source + nested qualified path — both resolve correctly
+
+- **test-skill-disable.sh — ai-files-skill-disable**
+    - file:: tests/test-skill-disable.sh
+    - prefix:: sdi
+    - binary:: bin/ai-files-skill-disable (links first established via the real enable tool)
+    - run-notes:: hermetic
+    - `sdi1` — default removes matching links everywhere — unrelated skill links preserved, success banner
+    - `sdi2` — scoped --agents-only touches only .agents
+    - `sdi3` — disabling an unlinked skill is a clean no-op — "not linked" notice naming the agent tool (`Not linked in claude`)
+    - `sdi4` — unknown skill exits 1
+    - `sdi5` — foreign symlinks are never removed — wrong-target and same-name foreign links kept, exit 0 with notices
+    - `sdi6` — qualified path disables nested skill — sibling unaffected
+
+- **test-skills-add.sh — ai-files-skills-add**
+    - file:: tests/test-skills-add.sh
+    - prefix:: ska
+    - binary:: bin/ai-files-skills-add (+ skills-lock, skill-enable)
+    - run-notes:: needs git, yq, python3; fzf stubbed if absent; local file:// source with insteadOf rewrites for github-shaped flows (no ska11 — numbering gap kept from the original suite)
+    - `ska1` — --list hides internal, shows raw names — frontmatter names incl. `Fancy.Pkg!`; internal skill hidden
+    - `ska2` — INSTALL_INTERNAL_SKILLS reveals internals in list
+    - `ska3` — --all --yes installs real dirs into .ai-files/skills + lock — sanitized dir names, real directories with SKILL.md, internal skipped, lock with local source/skillPath/sha256, mismatch warning on stderr
+    - `ska4` — rerun with -y skips existing without changes
+    - `ska5` — project mode always materializes real directories (even with --method copy)
+    - `ska6` — repeatable --skill selects subset — lock holds only installed skills
+    - `ska7` — wildcard -s '*' equals --all
+    - `ska8` — --global targets HOME and never writes a lock
+    - `ska9` — unknown skill exits 5 with table on stderr
+    - `ska10` — option validation — --all + --skill, invalid method, invalid source
+    - `ska12` — project-local scripts link all four agent dirs — links resolve to `.ai-files` source; lock entry present
+    - `ska13` — gh engine delegates fetch to gh skill install — spec + path selector + `--dir` forwarded; gh-created dir renamed to sanitized name; lock records github source
+    - `ska14` — gh install failure falls back to clone copy — still installs and records the lock entry
+    - `ska15` — github source, pure git engine — lock gains github entry with skillPath + real hash; second add merges (not replaces) entries
+    - `ska16` — --yes counts install failures and exits 1 — dangling symlink at `.ai-files/skills/<dir>` fails the copy; batch completes, summary reports `, 1 failed`, no lock entry for the failed skill
+
+- **test-skills-remove.sh — ai-files-skills-remove**
+    - file:: tests/test-skills-remove.sh
+    - prefix:: skr
+    - binary:: bin/ai-files-skills-remove
+    - run-notes:: needs python3
+    - `skr1` — full removal (links, dir, lock entry) — gone in all four agent dirs
+    - `skr2` — nothing to remove exits 1
+    - `skr3` — lock-only entry is cleaned
+    - `skr5` — raw-key skill removed by raw name (dir is sanitized) — sanitized dir + links gone, raw lock key dropped
+    - `skr6` — removal by sanitized dir name resolves the raw key
+    - `skr4` — path traversal names rejected — `../evil` and `/etc` exit 2, no lock file harmed
+
+- **test-skills-install.sh — ai-files-skills-install (lock-driven restore)**
+    - file:: tests/test-skills-install.sh
+    - prefix:: ski
+    - binary:: bin/ai-files-skills-install
+    - run-notes:: needs git, python3; AI_FILES_SKILLS_ENGINE=git keeps it hermetic via insteadOf rewrites; fake `gh` CLIs exercise engine selection
+    - `ski1` — missing lock exits 0 with notice — "No skills to install"
+    - `ski2` — installs missing skills, links agents, re-stamps lock — dirs + links in all four agent dirs; hash re-stamped from real content
+    - `ski3` — rerun is a no-op — lock byte-identical
+    - `ski4` — tampered dir warns; --force reinstalls and restores hash — drift skipped without --force
+    - `ski5` — local entries are skipped with a notice
+    - `ski6` — run from subdirectory still installs at project root
+    - `ski7` — repo-root skill (empty skill_dir_rel) installs
+    - `ski8` — gh engine delegates to gh skill install — invocation forwarded; gh-created dir renamed to lock key; hash re-stamped
+    - `ski9` — gh absent (engine auto) installs via clone — minimal PATH without gh
+    - `ski10` — gh present but install fails — falls back to clone with a notice
+    - `ski11` — gh present without skills support — engine auto uses clone
+    - `ski12` — raw lock key installs to sanitized dir, re-stamps raw key — links use the sanitized dir in all four agent dirs
+
+- **test-skills-explore.sh — ai-files-skills-explore (gilt config generation)**
+    - file:: tests/test-skills-explore.sh
+    - prefix:: ske
+    - binary:: bin/ai-files-skills-explore
+    - run-notes:: needs git, yq; local file:// repos (one with an insteadOf mirror for the shorthand case)
+    - `ske1` — local file:// source explored, valid yaml with repositories[0], giltDir + source comment
+        - `ske2` — root-level skill maps to src `.`, appears exactly once
+        - `ske3` — skills/ skill mapped once (dedupe vs root scan); internal skill filtered by default
+        - `ske4` — agents sanitized to vendor/agents/<lower-hyphen>; missing agents dir doesn't crash
+        - `ske5` — detected branch recorded as version; non-github source passes through as local path
+    - `ske6` — INSTALL_INTERNAL_SKILLS=1 includes internal skills (sanitized name)
+    - `ske7` — bogus --branch falls back to default branch — version is the actual branch
+    - `ske8` — --output writes file, stdout stays clean
+    - `ske9` — invalid source rejected — exit 1, "Invalid repository source" explained
+    - `ske10` — github shorthand converts to ssh url in config — via hermetic insteadOf mirror
+    - `ske11` — repository without skills/agents exits 5
+
+- **test-skills-sync.sh — ai-files-skills-sync (agents.yaml → agent dirs)**
+    - file:: tests/test-skills-sync.sh
+    - prefix:: sks
+    - binary:: bin/ai-files-skills-sync
+    - run-notes:: hermetic; fixture pre-creates `.claude`/`.kilo` only (`.opencode` deliberately absent)
+    - `sks1` — --dry-run plans without touching the filesystem — planned links printed, no symlinks created
+    - `sks2` — real run links present agents, skips absent opencode — claude/kilo links resolve to sources; "No .opencode/ directory" notice; summary counts 8 links across 2 agents
+    - `sks3` — rerun is idempotent — ≥8 "already enabled" notices
+    - `sks4` — missing and ambiguous skills produce partial failure — exit 2, missing/ambiguous warnings, "No valid skills to sync", nothing linked
+    - `sks5` — missing agents.yaml exits 2 with generated example
+    - `sks6` — empty/comment-only list is a clean no-op — "No skills listed"
+
+- **test-skills-lock.sh — ai-files-skills-lock (skills-lock.json helper)**
+    - file:: tests/test-skills-lock.sh
+    - prefix:: skl
+    - binary:: bin/ai-files-skills-lock
+    - run-notes:: needs python3, sha256sum
+    - `skl1` — folder hash matches independently computed sha256 — path+content stream
+    - `skl2` — add writes sorted keys, 2-space indent, classified sources — github shorthand vs gitlab url classification
+    - `skl3` — idempotent rewrite is byte-identical — no timestamps
+    - `skl4` — local source portability round-trip — in-tree `./`, outside `../`, read-back absolutizes
+    - `skl5` — corrupt lock (merge markers) treated as empty
+    - `skl6` — version < 1 treated as empty — stale entries dropped
+    - `skl7` — remove semantics — absent exits 1; present exits 0 and drops the entry
+    - `skl8` — hash skips .git, node_modules and symlinks
+    - `skl9` — byte-exact output (vercel field order)
+    - `skl10` — missing / refresh reconcile against disk — missing lists entries without dirs; refresh drops vanished
+    - `skl11` — dir subcommand — vercel sanitizeName port — Fancy.Pkg!→fancy.pkg, idempotent on sanitized input
+    - `skl12` — classification parity — well-known hosts, `#ref` splits, gitlab /-/tree refs, `gitlab:` prefix, github /tree refs
+    - `skl13` — raw-key add maps to sanitized dir; plan emits dir column
+    - `skl14` — remove resolves by sanitized dir (vercel parity) — drops the raw key
+
+- **test-skills-interop-vercel.sh — vercel-labs `skills` CLI interop**
+    - file:: tests/test-skills-interop-vercel.sh
+    - prefix:: ver
+    - binary:: the native vercel-labs `skills` CLI vs our skills-lock.json tooling
+    - run-notes:: needs git, python3, node; CLI resolved via $VERCEL_SKILLS_CLI or `npx skills@1.5.23`, else the suite passes with SKIP notices (offline); hermetic via a git-type source + insteadOf rewrite
+    - `ver0` — native CLI resolution — ok once resolved, skip notices otherwise
+    - `ver1` — our lock seeded (git entry, sourceUrl kept)
+    - `ver2` — native ls tolerates our lock without errors — exit 0, clean output
+    - `ver3` — native experimental_install restores from our lock — skill materialized, listed afterwards
+    - `ver4` — lock still valid JSON and readable by our tooling after their rewrite — our `lock list` exits 0, ≥1 entry
+    - `ver5` — our raw-key entry (name ≠ dir) restores via native CLI — sanitizeName dir `fancy.pkg` materialized, no "No matching skills"
+    - `ver6` — lock written by native CLI is consumed by our install — raw key kept, skill materialized, re-stamped, agent link created

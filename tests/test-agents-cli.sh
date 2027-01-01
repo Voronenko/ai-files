@@ -59,54 +59,54 @@ run_in() { # run_in <cmd...> — captures OUT/RC from inside the fixture
     export OUT RC
 }
 
-echo "=== S1: enable (qualified name) creates 4 relative symlinks, idempotent ==="
+echo "=== agt1: enable (qualified name) creates 4 relative symlinks, idempotent ==="
 new_proj one
 run_in "$ENABLE" ag-kit/debugger
-expect "s1 exits 0" test "$RC" -eq 0
-expect "s1 creates 4 links" test "$(agent_link_count debugger)" -eq 4
-expect "s1 claude link resolves to warehouse file" \
+expect "agt1 exits 0" test "$RC" -eq 0
+expect "agt1 creates 4 links" test "$(agent_link_count debugger)" -eq 4
+expect "agt1 claude link resolves to warehouse file" \
     test "$(readlink -f "$P/.claude/agents/debugger.md")" = "$P/.ai-files/agents/ag-kit/debugger.md"
-expect "s1 link is relative" bash -c "! readlink '$P/.claude/agents/debugger.md' | grep -q '^/'"
+expect "agt1 link is relative" bash -c "! readlink '$P/.claude/agents/debugger.md' | grep -q '^/'"
 run_in "$ENABLE" ag-kit/debugger
-expect "s1 rerun exits 0" test "$RC" -eq 0
-expect "s1 rerun still 4 links" test "$(agent_link_count debugger)" -eq 4
-expect "s1 rerun reports already enabled" bash -c "printf '%s' \"\$OUT\" | grep -q 'Already enabled'"
+expect "agt1 rerun exits 0" test "$RC" -eq 0
+expect "agt1 rerun still 4 links" test "$(agent_link_count debugger)" -eq 4
+expect "agt1 rerun reports already enabled" bash -c "printf '%s' \"\$OUT\" | grep -q 'Already enabled'"
 
-echo "=== S2: --claude-only links one dir; two --only flags rejected ==="
+echo "=== agt2: --claude-only links one dir; two --only flags rejected ==="
 new_proj two
 run_in "$ENABLE" ag-kit/planner --claude-only
-expect "s2 exits 0" test "$RC" -eq 0
-expect "s2 exactly 1 link" test "$(agent_link_count planner)" -eq 1
-expect "s2 the link is claude" test -L "$P/.claude/agents/planner.md"
+expect "agt2 exits 0" test "$RC" -eq 0
+expect "agt2 exactly 1 link" test "$(agent_link_count planner)" -eq 1
+expect "agt2 the link is claude" test -L "$P/.claude/agents/planner.md"
 run_in "$ENABLE" ag-kit/planner --claude-only --kilo-only
-expect "s2 conflicting flags exit 3" test "$RC" -eq 3
+expect "agt2 conflicting flags exit 3" test "$RC" -eq 3
 
-echo "=== S3: disable removes all links; no-op disable exits 0 ==="
+echo "=== agt3: disable removes all links; no-op disable exits 0 ==="
 new_proj three
 run_in "$ENABLE" code-reviewer
-expect "s3 enabled 4 links" test "$(agent_link_count code-reviewer)" -eq 4
+expect "agt3 enabled 4 links" test "$(agent_link_count code-reviewer)" -eq 4
 run_in "$DISABLE" code-reviewer
-expect "s3 disable exits 0" test "$RC" -eq 0
-expect "s3 all links removed" test "$(agent_link_count code-reviewer)" -eq 0
+expect "agt3 disable exits 0" test "$RC" -eq 0
+expect "agt3 all links removed" test "$(agent_link_count code-reviewer)" -eq 0
 run_in "$DISABLE" code-reviewer
-expect "s3 no-op disable exits 0" test "$RC" -eq 0
-expect "s3 no-op reports not linked" bash -c "printf '%s' \"\$OUT\" | grep -q 'not linked in any target'"
+expect "agt3 no-op disable exits 0" test "$RC" -eq 0
+expect "agt3 no-op reports not linked" bash -c "printf '%s' \"\$OUT\" | grep -q 'not linked in any target'"
 
-echo "=== S4: bare leaf resolution — unique resolves, ambiguous errors ==="
+echo "=== agt4: bare leaf resolution — unique resolves, ambiguous errors ==="
 new_proj four
 run_in "$ENABLE" planner
-expect "s4 unique leaf exits 0" test "$RC" -eq 0
-expect "s4 unique leaf links 4" test "$(agent_link_count planner)" -eq 4
+expect "agt4 unique leaf exits 0" test "$RC" -eq 0
+expect "agt4 unique leaf links 4" test "$(agent_link_count planner)" -eq 4
 run_in "$ENABLE" debugger
-expect "s4 ambiguous leaf exits 1" test "$RC" -eq 1
-expect "s4 ambiguity lists candidates" \
+expect "agt4 ambiguous leaf exits 1" test "$RC" -eq 1
+expect "agt4 ambiguity lists candidates" \
     bash -c "printf '%s' \"\$OUT\" | grep -q 'ag-kit/debugger' && printf '%s' \"\$OUT\" | grep -q 'ns2/debugger'"
-expect "s4 ambiguous links nothing" test "$(agent_link_count debugger)" -eq 0
+expect "agt4 ambiguous links nothing" test "$(agent_link_count debugger)" -eq 0
 run_in "$ENABLE" nonexistent-agent
-expect "s4 unknown agent exits 1" test "$RC" -eq 1
-expect "s4 unknown lists available" bash -c "printf '%s' \"\$OUT\" | grep -q 'Available agents'"
+expect "agt4 unknown agent exits 1" test "$RC" -eq 1
+expect "agt4 unknown lists available" bash -c "printf '%s' \"\$OUT\" | grep -q 'Available agents'"
 
-echo "=== S5: agents-add from a local git repo (--list, --all --yes, last-wins) ==="
+echo "=== agt5: agents-add from a local git repo (--list, --all --yes, last-wins) ==="
 new_proj five
 R="$BASE/repo-src"
 mkdir -p "$R/agents"
@@ -119,45 +119,45 @@ git -C "$R" init -q -b main
 git -C "$R" -c user.email=t@t -c user.name=t add -A
 git -C "$R" -c user.email=t@t -c user.name=t commit --no-gpg-sign -qm fixture
 run_in "$ADD" "$R" --list
-expect "s5 --list exits 0" test "$RC" -eq 0
-expect "s5 --list shows repo-agent" bash -c "printf '%s' \"\$OUT\" | grep -q 'repo-agent'"
-expect "s5 --list filters README (no frontmatter)" bash -c "! printf '%s' \"\$OUT\" | grep -q 'README'"
+expect "agt5 --list exits 0" test "$RC" -eq 0
+expect "agt5 --list shows repo-agent" bash -c "printf '%s' \"\$OUT\" | grep -q 'repo-agent'"
+expect "agt5 --list filters README (no frontmatter)" bash -c "! printf '%s' \"\$OUT\" | grep -q 'README'"
 run_in "$ADD" "$R" --all --yes
-expect "s5 --all --yes exits 0" test "$RC" -eq 0
-expect "s5 installed repo-agent flat" test -f "$P/.ai-files/agents/repo-agent.md"
-expect "s5 installed second-agent flat" test -f "$P/.ai-files/agents/second-agent.md"
-expect "s5 hints activation command" bash -c "printf '%s' \"\$OUT\" | grep -q 'Activate with: ai-files agent enable repo-agent'"
+expect "agt5 --all --yes exits 0" test "$RC" -eq 0
+expect "agt5 installed repo-agent flat" test -f "$P/.ai-files/agents/repo-agent.md"
+expect "agt5 installed second-agent flat" test -f "$P/.ai-files/agents/second-agent.md"
+expect "agt5 hints activation command" bash -c "printf '%s' \"\$OUT\" | grep -q 'Activate with: ai-files agent enable repo-agent'"
 printf -- '---\nname: repo-agent\ndescription: updated\n---\nBody two.\n' > "$R/agents/repo-agent.md"
 git -C "$R" -c user.email=t@t -c user.name=t commit --no-gpg-sign -qam update
 run_in "$ADD" "$R" --agent repo-agent --yes
-expect "s5 re-add exits 0" test "$RC" -eq 0
-expect "s5 --yes silences replace note" bash -c "! printf '%s' \"\$OUT\" | grep -q 'Replacing existing'"
-expect "s5 last install wins (content updated)" \
+expect "agt5 re-add exits 0" test "$RC" -eq 0
+expect "agt5 --yes silences replace note" bash -c "! printf '%s' \"\$OUT\" | grep -q 'Replacing existing'"
+expect "agt5 last install wins (content updated)" \
     bash -c "grep -q 'Body two.' '$P/.ai-files/agents/repo-agent.md'"
 run_in "$ADD" "$R" --agent no-such-agent
-expect "s5 unknown --agent exits 5" test "$RC" -eq 5
+expect "agt5 unknown --agent exits 5" test "$RC" -eq 5
 
-echo "=== S6: agents-remove unlinks + deletes; unknown name exits 1 ==="
+echo "=== agt6: agents-remove unlinks + deletes; unknown name exits 1 ==="
 new_proj six
 printf -- '---\nname: repo-agent\ndescription: x\n---\nBody.\n' > "$P/.ai-files/agents/repo-agent.md"
 run_in "$ENABLE" repo-agent
-expect "s6 enabled 4 links" test "$(agent_link_count repo-agent)" -eq 4
+expect "agt6 enabled 4 links" test "$(agent_link_count repo-agent)" -eq 4
 run_in "$REMOVE" repo-agent
-expect "s6 remove exits 0" test "$RC" -eq 0
-expect "s6 file deleted" test ! -e "$P/.ai-files/agents/repo-agent.md"
-expect "s6 links gone" test "$(agent_link_count repo-agent)" -eq 0
+expect "agt6 remove exits 0" test "$RC" -eq 0
+expect "agt6 file deleted" test ! -e "$P/.ai-files/agents/repo-agent.md"
+expect "agt6 links gone" test "$(agent_link_count repo-agent)" -eq 0
 run_in "$REMOVE" repo-agent
-expect "s6 unknown name exits 1" test "$RC" -eq 1
+expect "agt6 unknown name exits 1" test "$RC" -eq 1
 
-echo "=== S7: disable removes legacy namespace dir symlink ==="
+echo "=== agt7: disable removes legacy namespace dir symlink ==="
 new_proj seven
 ln -sfn "$P/.ai-files/agents/ag-kit" "$P/.claude/agents/ag-kit"
 ln -sfn "$P/.ai-files/agents/ag-kit" "$P/.kilo/agents/ag-kit"
 run_in "$DISABLE" ag-kit/debugger
-expect "s7 exits 0" test "$RC" -eq 0
-expect "s7 legacy claude dir link removed" test ! -L "$P/.claude/agents/ag-kit"
-expect "s7 legacy kilo dir link removed" test ! -L "$P/.kilo/agents/ag-kit"
-expect "s7 warns about legacy link" bash -c "printf '%s' \"\$OUT\" | grep -q 'legacy namespace link'"
+expect "agt7 exits 0" test "$RC" -eq 0
+expect "agt7 legacy claude dir link removed" test ! -L "$P/.claude/agents/ag-kit"
+expect "agt7 legacy kilo dir link removed" test ! -L "$P/.kilo/agents/ag-kit"
+expect "agt7 warns about legacy link" bash -c "printf '%s' \"\$OUT\" | grep -q 'legacy namespace link'"
 
 echo ""
 echo "================================"

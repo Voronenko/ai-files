@@ -49,7 +49,7 @@ run_sync() { # captures OUT/RC (stdout+stderr merged)
     export OUT RC
 }
 
-echo "=== S1: --dry-run plans without touching the filesystem ==="
+echo "=== sks1: --dry-run plans without touching the filesystem ==="
 new_proj one
 write_yaml <<'EOF'
 alpha
@@ -58,27 +58,27 @@ nested/gamma
 delta
 EOF
 run_sync --dry-run
-expect "s1 exits 0 in dry-run" test $RC -eq 0
-expect "s1 prints planned links" bash -c "printf '%s' \"\$OUT\" | grep -q '+ alpha → .claude/skills/alpha'"
-expect "s1 no symlinks created" test ! -e "$P/.claude/skills"
+expect "sks1 exits 0 in dry-run" test $RC -eq 0
+expect "sks1 prints planned links" bash -c "printf '%s' \"\$OUT\" | grep -q '+ alpha → .claude/skills/alpha'"
+expect "sks1 no symlinks created" test ! -e "$P/.claude/skills"
 
-echo "=== S2: real run links present agents, skips absent opencode ==="
+echo "=== sks2: real run links present agents, skips absent opencode ==="
 run_sync
-expect "s2 exits 0 (all resolved)" test $RC -eq 0
-expect "s2 claude links resolve to sources" \
+expect "sks2 exits 0 (all resolved)" test $RC -eq 0
+expect "sks2 claude links resolve to sources" \
     bash -c "[ \"\$(readlink -f '$P/.claude/skills/alpha')\" = '$P/.ai-files/skills/alpha' ] && [ \"\$(readlink -f '$P/.claude/skills/gamma')\" = '$P/.ai-files/skills/nested/gamma' ] && [ \"\$(readlink -f '$P/.claude/skills/delta')\" = '$P/.ai-files/dotclaude/skills/delta' ]"
-expect "s2 kilo linked too" test -L "$P/.kilo/skills/beta"
-expect "s2 opencode skipped with notice" bash -c "printf '%s' \"\$OUT\" | grep -q 'No .opencode/ directory'"
-expect "s2 summary counts 8 links across 2 agents" \
+expect "sks2 kilo linked too" test -L "$P/.kilo/skills/beta"
+expect "sks2 opencode skipped with notice" bash -c "printf '%s' \"\$OUT\" | grep -q 'No .opencode/ directory'"
+expect "sks2 summary counts 8 links across 2 agents" \
     bash -c "printf '%s' \"\$OUT\" | grep -q 'Enabled: 8 skill(s) across 2 agent(s)'"
 
-echo "=== S3: rerun is idempotent ==="
+echo "=== sks3: rerun is idempotent ==="
 run_sync
-expect "s3 exits 0" test $RC -eq 0
-expect "s3 everything already enabled" \
+expect "sks3 exits 0" test $RC -eq 0
+expect "sks3 everything already enabled" \
     bash -c "test \"\$(printf '%s' \"\$OUT\" | grep -c 'already enabled')\" -ge 8"
 
-echo "=== S4: missing and ambiguous skills produce partial failure ==="
+echo "=== sks4: missing and ambiguous skills produce partial failure ==="
 new_proj four
 mkdir -p "$P/.ai-files/skills/x1/dup" "$P/.ai-files/skills/x2/dup"
 printf -- '---\nname: d1\ndescription: x\n---\n' > "$P/.ai-files/skills/x1/dup/SKILL.md"
@@ -89,24 +89,24 @@ dup
 EOF
 run_sync
 # nothing valid resolves -> hard error (exit 2) rather than partial success:
-expect "s4 exits 2 when no skill resolves" test $RC -eq 2
-expect "s4 warns about missing skill" bash -c "printf '%s' \"\$OUT\" | grep -q 'Skill not found: ghost-skill'"
-expect "s4 warns about ambiguous leaf name" bash -c "printf '%s' \"\$OUT\" | grep -q 'Ambiguous name: dup'"
-expect "s4 aborts with no-valid-skills error" bash -c "printf '%s' \"\$OUT\" | grep -q 'No valid skills to sync'"
-expect "s4 nothing linked when nothing valid" test ! -e "$P/.claude/skills"
+expect "sks4 exits 2 when no skill resolves" test $RC -eq 2
+expect "sks4 warns about missing skill" bash -c "printf '%s' \"\$OUT\" | grep -q 'Skill not found: ghost-skill'"
+expect "sks4 warns about ambiguous leaf name" bash -c "printf '%s' \"\$OUT\" | grep -q 'Ambiguous name: dup'"
+expect "sks4 aborts with no-valid-skills error" bash -c "printf '%s' \"\$OUT\" | grep -q 'No valid skills to sync'"
+expect "sks4 nothing linked when nothing valid" test ! -e "$P/.claude/skills"
 
-echo "=== S5: missing agents.yaml exits 2 with generated example ==="
+echo "=== sks5: missing agents.yaml exits 2 with generated example ==="
 new_proj five
 run_sync
-expect "s5 exits 2 when yaml missing" test $RC -eq 2
-expect "s5 example yaml printed" bash -c "printf '%s' \"\$OUT\" | grep -q 'default_skills:'"
+expect "sks5 exits 2 when yaml missing" test $RC -eq 2
+expect "sks5 example yaml printed" bash -c "printf '%s' \"\$OUT\" | grep -q 'default_skills:'"
 
-echo "=== S6: empty/comment-only list is a clean no-op ==="
+echo "=== sks6: empty/comment-only list is a clean no-op ==="
 new_proj six
 printf '# default_skills:\n#   - nothing\n' > "$P/agents.yaml"
 run_sync
-expect "s6 exits 0 on empty list" test $RC -eq 0
-expect "s6 explains empty list" bash -c "printf '%s' \"\$OUT\" | grep -q 'No skills listed'"
+expect "sks6 exits 0 on empty list" test $RC -eq 0
+expect "sks6 explains empty list" bash -c "printf '%s' \"\$OUT\" | grep -q 'No skills listed'"
 
 echo ""
 echo "================================"

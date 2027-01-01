@@ -91,38 +91,38 @@ run_setup() { # run_setup <dir> <stdin-mode: yes|no|null> [extra setup args...]
         2>&1)
 }
 
-echo "=== S1: fresh repo, answers yes — hooks installed, graph indexed ==="
+echo "=== stp1: fresh repo, answers yes — hooks installed, graph indexed ==="
 T=s1; fresh "$T"; : > "$STUB_LOG"
 S1_OUT="$(run_setup "$T" yes)"; RC=$?
 export S1_OUT
-expect "s1 exits 0" test "$RC" -eq 0
-expect "s1 ran 'graphify hook install'" grep -qx "graphify hook install" "$STUB_LOG"
-expect "s1 ran 'ai-files graphify .'" grep -qx "ai-files graphify ." "$STUB_LOG"
-expect "s1 success: hooks installed" \
+expect "stp1 exits 0" test "$RC" -eq 0
+expect "stp1 ran 'graphify hook install'" grep -qx "graphify hook install" "$STUB_LOG"
+expect "stp1 ran 'ai-files graphify .'" grep -qx "ai-files graphify ." "$STUB_LOG"
+expect "stp1 success: hooks installed" \
     bash -c "printf '%s' \"\$S1_OUT\" | grep -q 'graphify hooks installed'"
-expect "s1 success: graph built" \
+expect "stp1 success: graph built" \
     bash -c "printf '%s' \"\$S1_OUT\" | grep -q 'graphify graph built'"
 
-echo "=== S2: hooks installed + graph present — both checks short-circuit ==="
+echo "=== stp2: hooks installed + graph present — both checks short-circuit ==="
 T=s2; fresh "$T"
 touch "$STUB_STATE/hooks-installed"
 mkdir -p "$BASE/$T/graphify-out"; echo '{}' > "$BASE/$T/graphify-out/graph.json"
 : > "$STUB_LOG"
 S2_OUT="$(run_setup "$T" null)"; RC=$?
 export S2_OUT
-expect "s2 exits 0" test "$RC" -eq 0
-expect "s2 did not call graphify hook install" \
+expect "stp2 exits 0" test "$RC" -eq 0
+expect "stp2 did not call graphify hook install" \
     bash -c "! grep -q '^graphify hook install' '$STUB_LOG'"
-expect "s2 did not re-index" bash -c "! grep -q '^ai-files graphify' '$STUB_LOG'"
-expect "s2 reports hooks already installed" \
+expect "stp2 did not re-index" bash -c "! grep -q '^ai-files graphify' '$STUB_LOG'"
+expect "stp2 reports hooks already installed" \
     bash -c "printf '%s' \"\$S2_OUT\" | grep -q 'graphify hooks already installed'"
-expect "s2 reports graph exists" \
+expect "stp2 reports graph exists" \
     bash -c "printf '%s' \"\$S2_OUT\" | grep -q 'graph exists'"
 
-echo "=== S3: graphify binary absent — skip messages, no crash ==="
+echo "=== stp3: graphify binary absent — skip messages, no crash ==="
 # Hermetic like every other scenario: ai-files stays stubbed (the real
 # 'ai-files update files' needs a built dist/, which CI checkouts lack);
-# only the graphify binary is absent — that absence is what S3 tests.
+# only the graphify binary is absent — that absence is what stp3 tests.
 NOGRAPHIFY="$BASE/stubs-nographify"
 mkdir -p "$NOGRAPHIFY"
 ln -sf "$STUBS/ai-files" "$NOGRAPHIFY/ai-files"
@@ -133,70 +133,70 @@ git -C "$BASE/$T" config --unset aifiles.graphify-backend
 S3_OUT="$(cd "$BASE/$T" && PATH="$NOGRAPHIFY:/usr/bin:/bin" "$SETUP" \
     </dev/null 2>&1)"; RC=$?
 export S3_OUT
-expect "s3 exits 0" test "$RC" -eq 0
-expect "s3 skips backend selection" \
+expect "stp3 exits 0" test "$RC" -eq 0
+expect "stp3 skips backend selection" \
     bash -c "printf '%s' \"\$S3_OUT\" | grep -q 'skipping backend selection'"
-expect "s3 skips hook check" \
+expect "stp3 skips hook check" \
     bash -c "printf '%s' \"\$S3_OUT\" | grep -q 'skipping hook check'"
-expect "s3 skips indexing (EOF default-no)" \
+expect "stp3 skips indexing (EOF default-no)" \
     bash -c "printf '%s' \"\$S3_OUT\" | grep -q 'Skipping graphify indexing'"
-expect "s3 never called graphify" bash -c "! grep -q '^graphify' '$STUB_LOG'"
+expect "stp3 never called graphify" bash -c "! grep -q '^graphify' '$STUB_LOG'"
 
-echo "=== S4: answers no — both offers declined, nothing invoked ==="
+echo "=== stp4: answers no — both offers declined, nothing invoked ==="
 T=s4; fresh "$T"; : > "$STUB_LOG"
 S4_OUT="$(run_setup "$T" no)"; RC=$?
 export S4_OUT
-expect "s4 exits 0" test "$RC" -eq 0
-expect "s4 declines hooks" \
+expect "stp4 exits 0" test "$RC" -eq 0
+expect "stp4 declines hooks" \
     bash -c "printf '%s' \"\$S4_OUT\" | grep -q 'Skipping graphify hooks'"
-expect "s4 declines indexing" \
+expect "stp4 declines indexing" \
     bash -c "printf '%s' \"\$S4_OUT\" | grep -q 'Skipping graphify indexing'"
-expect "s4 never called graphify hook install" \
+expect "stp4 never called graphify hook install" \
     bash -c "! grep -q '^graphify hook install' '$STUB_LOG'"
-expect "s4 never indexed" bash -c "! grep -q '^ai-files graphify' '$STUB_LOG'"
+expect "stp4 never indexed" bash -c "! grep -q '^ai-files graphify' '$STUB_LOG'"
 
-echo "=== S5: help documents the new step-4 actions ==="
+echo "=== stp5: help documents the new step-4 actions ==="
 HELP_OUT="$("$SETUP" -h 2>&1)"
-echo "$HELP_OUT" | grep -q "graphify hook install" && ok "s5 help lists hook install" || bad "s5 help lists hook install"
-echo "$HELP_OUT" | grep -q "ai-files graphify ." && ok "s5 help lists indexing command" || bad "s5 help lists indexing command"
-echo "$HELP_OUT" | grep -q -- "--shared-memory" && ok "s5 help lists --shared-memory" || bad "s5 help lists --shared-memory"
+echo "$HELP_OUT" | grep -q "graphify hook install" && ok "stp5 help lists hook install" || bad "stp5 help lists hook install"
+echo "$HELP_OUT" | grep -q "ai-files graphify ." && ok "stp5 help lists indexing command" || bad "stp5 help lists indexing command"
+echo "$HELP_OUT" | grep -q -- "--shared-memory" && ok "stp5 help lists --shared-memory" || bad "stp5 help lists --shared-memory"
 
-echo "=== S6: --shared-memory forces the proposal at a non-nested path ==="
+echo "=== stp6: --shared-memory forces the proposal at a non-nested path ==="
 # The stub's shared-memory --check exits 1 (non-nested): without the flag the
 # proposal must not appear; with it, the forced migration must run.
 T=s6; fresh "$T"; : > "$STUB_LOG"
 S6_OUT="$(run_setup "$T" yes)"; RC=$?
 export S6_OUT
-expect "s6 without flag: setup exits 0" test "$RC" -eq 0
-expect "s6 without flag: no shared-memory proposal" \
+expect "stp6 without flag: setup exits 0" test "$RC" -eq 0
+expect "stp6 without flag: no shared-memory proposal" \
     bash -c "! printf '%s' \"\$S6_OUT\" | grep -q 'Use shared memory DB'"
-expect "s6 without flag: no migration invoked (probe --check may appear)" \
+expect "stp6 without flag: no migration invoked (probe --check may appear)" \
     bash -c "! grep -q '^ai-files mcp shared-memory -y' '$STUB_LOG'"
 
 T=s6b; fresh "$T"; : > "$STUB_LOG"
 S6B_OUT="$(run_setup "$T" yes --shared-memory)"; RC=$?
 export S6B_OUT
-expect "s6b with flag: setup exits 0" test "$RC" -eq 0
-expect "s6b with flag: forced proposal printed" \
+expect "stp6b with flag: setup exits 0" test "$RC" -eq 0
+expect "stp6b with flag: forced proposal printed" \
     bash -c "printf '%s' \"\$S6B_OUT\" | grep -q 'Shared memory forced (--shared-memory)'"
-expect "s6b with flag: forced migration invoked" \
+expect "stp6b with flag: forced migration invoked" \
     grep -qx "ai-files mcp shared-memory -y --force" "$STUB_LOG"
 
-echo "=== S7: generated tooling folders offered for ignoring (step 7) ==="
+echo "=== stp7: generated tooling folders offered for ignoring (step 7) ==="
 T=s7; fresh "$T"
 mkdir -p "$BASE/$T/.agents" "$BASE/$T/.codegraph" "$BASE/$T/graphify-out" "$BASE/$T/.ai-files"
 touch "$BASE/$T/.agents/x" "$BASE/$T/.codegraph/x" "$BASE/$T/graphify-out/graph.json"
 S7_OUT="$(run_setup "$T" yes)"; RC=$?
 export S7_OUT
-expect "s7 exits 0" test "$RC" -eq 0
+expect "stp7 exits 0" test "$RC" -eq 0
 # The untracked list prints each candidate indented by 4 spaces (plain echo).
-expect "s7 .agents/ offered" \
+expect "stp7 .agents/ offered" \
     bash -c "printf '%s' \"\$S7_OUT\" | grep -qxF '    .agents/'"
-expect "s7 .codegraph/ offered" \
+expect "stp7 .codegraph/ offered" \
     bash -c "printf '%s' \"\$S7_OUT\" | grep -qxF '    .codegraph/'"
-expect "s7 graphify-out/ offered" \
+expect "stp7 graphify-out/ offered" \
     bash -c "printf '%s' \"\$S7_OUT\" | grep -qxF '    graphify-out/'"
-expect "s7 answered yes: all three written to .gitignore" \
+expect "stp7 answered yes: all three written to .gitignore" \
     bash -c "grep -qxF '.agents/' '$BASE/$T/.gitignore' && grep -qxF '.codegraph/' '$BASE/$T/.gitignore' && grep -qxF 'graphify-out/' '$BASE/$T/.gitignore'"
 
 echo ""
