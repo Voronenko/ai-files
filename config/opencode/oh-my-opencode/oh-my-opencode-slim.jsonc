@@ -66,6 +66,30 @@
         "variant": "high"
       }
     },
+    // LiteAnt: same slot plan as the zai presets, on the LiteLLM Claude proxy.
+    // Needs the "liteant" provider in opencode.jsonc + one-time /connect (LiteLLM API key).
+    "liteant": {
+      "orchestrator": {
+        "model": "liteant/claude-sonnet-5-6",
+        "variant": "high"
+      },
+      "oracle": {
+        "model": "liteant/claude-opus-5-6",
+        "variant": "max"
+      },
+      "explorer": {
+        "model": "liteant/claude-haiku-5-5",
+        "variant": "low"
+      },
+      "designer": {
+        "model": "liteant/claude-sonnet-5-5",
+        "variant": "medium"
+      },
+      "fixer": {
+        "model": "liteant/claude-haiku-5-5",
+        "variant": "high"
+      }
+    },
   "patodevelopment": {
     "orchestrator": {
       "model": "deepseek/deepseek-v4-pro",

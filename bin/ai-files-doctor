@@ -7,6 +7,10 @@
 #   promote — fold everything up into ../.ai-files-shared/ (nested checkouts
 #             with sibling clones already sharing the parent dir)
 # Legit layouts (clean per-repo; shared mode with sessions symlink) pass clean.
+# Also checks the OpenCode config folder (.opencode/agent[s]/) for project agent
+# files whose frontmatter name shadows an oh-my-opencode-slim agent (ag-kit
+# whole-dir-link scenario); reported with ready-to-run fix commands (no
+# automatic fix).
 #
 # Usage: ai-files-doctor [ROOT] [--fix] [-y|--yes] [--dry-run] [--absorb|--promote]
 set -uo pipefail
@@ -35,6 +39,11 @@ PARENT_SHARED="$(dirname "$ROOT")/.ai-files-shared"
 TS="$(date +%Y%m%d%H%M%S)"
 
 anomalies=0
+agent_conflicts=0
+hinted_dirs=" "
+# oh-my-opencode-slim agent names registered at runtime (plugin + user config);
+# project-level .opencode/agent(s)/*.md files with these names shadow them.
+SLIM_AGENTS="orchestrator explorer oracle designer fixer code-reviewer"
 
 say()  { echo "$*"; }
 ok()   { say "OK: $*"; }
@@ -128,6 +137,17 @@ resolve_db() { # configured path -> disk status string
 sessions_link_ok() { # true when .ai-files/sessions is a symlink into a .ai-files-shared
     [[ -L "$AI/sessions" ]] || return 1
     [[ "$(readlink "$AI/sessions")" == *".ai-files-shared"* ]]
+}
+
+fm_name() { # <file> — YAML frontmatter name: value (first --- block), empty when absent
+    awk 'NR == 1 { if ($0 != "---") exit; next }
+         /^---/ { exit }
+         /^[[:space:]]*name:/ {
+             sub(/^[[:space:]]*name:[[:space:]]*/, "")
+             gsub(/["'\'']/, "")
+             sub(/[[:space:]]+$/, "")
+             print; exit
+         }' "$1" 2>/dev/null
 }
 
 sweep_db_paths() { # sweep_db_paths <new-raw> — repoint every MCP_MEMORY_SQLITE_PATH
@@ -260,10 +280,61 @@ if [[ ! -d "$AI" ]]; then
     exit 1
 fi
 
+# 2. opencode project agents shadowing oh-my-opencode-slim (ag-kit scenario)
+# Slim registers its agent names at runtime (plugin + user config); a project
+# agent md under .opencode/agent(s)/ with the same frontmatter name overrides
+# it (project files win), so the slim mode/agent disappears from opencode.
+for d in "$ROOT/.opencode/agents" "$ROOT/.opencode/agent"; do
+    [[ -d "$d" ]] || continue
+    while IFS= read -r -d '' f; do
+        name="$(fm_name "$f")"
+        [[ -n "$name" ]] || continue
+        [[ " $SLIM_AGENTS " == *" $name "* ]] || continue
+        rel="${f#"$ROOT"/}"
+        # nearest symlinked dir at/above the agents dir: the whole-dir agent
+        # link whose contents shadow slim (e.g. .opencode/agents/ag-kit)
+        shadow_dir=""
+        if [[ -L "$d" ]]; then
+            shadow_dir="$d"
+        else
+            p="$(dirname "$f")"
+            while [[ "$p" != "$d" && "$p" != "/" ]]; do
+                [[ -L "$p" ]] && { shadow_dir="$p"; break; }
+                p="$(dirname "$p")"
+            done
+        fi
+        warn "opencode project agent '$name' ($rel) shadows oh-my-opencode-slim '$name' (slim registers it at runtime; project files win)"
+        if [[ -L "$f" ]]; then
+            say "  fix: unlink \"$f\""
+        elif [[ -n "$shadow_dir" ]]; then
+            say "  fix: unlink \"$shadow_dir\""
+            # one relink hint per whole-dir link: re-link its non-slim agents
+            if [[ "$shadow_dir" != "$d" && " $hinted_dirs " != *" $shadow_dir "* ]]; then
+                hinted_dirs="$hinted_dirs $shadow_dir"
+                relink=""
+                while IFS= read -r -d '' sf; do
+                    sname="$(fm_name "$sf")"
+                    [[ -z "$sname" ]] && continue
+                    [[ " $SLIM_AGENTS " == *" $sname "* ]] && continue
+                    base="${sf##*/}"; base="${base%.md}"
+                    relink="$relink $base"
+                done < <(find -L "$shadow_dir" -maxdepth 1 -type f -name '*.md' -print0 2>/dev/null)
+                if [[ -n "$relink" ]]; then
+                    dest="$(dirname "$shadow_dir")"; dest="${dest#"$ROOT"/}/"
+                    say "  re-link non-slim specialists (optional): cd \"$ROOT\" && for a in${relink}; do ln -s \"$(readlink "$shadow_dir")/\$a.md\" \"$dest\"; done"
+                fi
+            fi
+        else
+            say "  fix: mv \"$f\" \"$f.disabled\""
+        fi
+        agent_conflicts=$((agent_conflicts + 1))
+    done < <(find -L "$d" -type f -name '*.md' -print0 2>/dev/null)
+done
+
 db_state="$(resolve_db)"
 db_cfg_abs="${db_state#ok:}"; db_cfg_abs="${db_cfg_abs#missing:}"
 
-# 2. legit layouts first
+# 3. legit layouts first
 if sessions_link_ok && [[ -f "$PARENT_SHARED/memory.db" ]]; then
     ok "shared memory mode active ($PARENT_SHARED/memory.db, memories=$(db_count "$PARENT_SHARED/memory.db"))"
     if [[ "$db_state" == ok:* ]]; then
@@ -277,7 +348,7 @@ if sessions_link_ok && [[ -f "$PARENT_SHARED/memory.db" ]]; then
     exit 0
 fi
 
-# 3. per-repo health
+# 4. per-repo health
 if [[ -f "$AI/memory.db" ]]; then
     ok ".ai-files repo-memory db present (memories=$(db_count "$AI/memory.db"))"
 else
@@ -289,26 +360,26 @@ else
     warn ".ai-files has no sessions directory"
 fi
 
-# 4. configured db path resolvable
+# 5. configured db path resolvable
 case "$db_state" in
     none)     warn "repo-memory db path not found in .mcp.json/opencode.json/zcode.json" ;;
     ok:*)     ok "configs point at existing db ($db_cfg_abs)" ;;
     missing:*) warn "configs point at MISSING db ($db_cfg_abs)" ;;
 esac
 
-# 5. misplaced local shared dir
+# 6. misplaced local shared dir
 if [[ -d "$SHARED_LOCAL" ]]; then
     warn ".ai-files-shared is misplaced INSIDE the repo root (shared mode expects it at ../.ai-files-shared/)"
     say "  contents: memory.db=$([[ -f "$SHARED_LOCAL/memory.db" ]] && echo yes || echo no), sessions files=$(dir_sessions_count "$SHARED_LOCAL")"
 fi
 
-# 6. empty parent-level orphan
+# 7. empty parent-level orphan
 if [[ -d "$PARENT_SHARED" && ! -f "$PARENT_SHARED/memory.db" ]] \
    && [[ -z "$(ls -A "$PARENT_SHARED" 2>/dev/null)" || "$(dir_sessions_count "$PARENT_SHARED")" == "0" ]]; then
     warn "empty orphan at $PARENT_SHARED (no db, no sessions)"
 fi
 
-# 7. session split — session remains in a shared dir THIS repo is wired to
+# 8. session split — session remains in a shared dir THIS repo is wired to
 split_wired=false
 [[ -d "$SHARED_LOCAL/sessions" ]] && split_wired=true
 if [[ "$db_state" != none ]] && [[ "$db_cfg_abs" == "$PARENT_SHARED"* ]] && [[ -d "$PARENT_SHARED/sessions" ]]; then
@@ -326,14 +397,17 @@ recommend() { # -> absorb|promote; promote when the parent shared dir is in use
     fi
 }
 
+layout_anomalies=$((anomalies - agent_conflicts))
 if [[ "$anomalies" -gt 0 ]]; then
-    say
-    say "Recommended fix: $(recommend)"
-    say "Suggested manual resolution:"
-    say "  absorb : ai-files-doctor \"$ROOT\" --fix --absorb     # fold into .ai-files/ (standalone repo)"
-    say "  promote: ai-files-doctor \"$ROOT\" --fix --promote    # fold into ../.ai-files-shared/ (nested checkout)"
-    if [[ "$FIX" == "true" ]]; then
-        do_fix || true
+    if [[ "$layout_anomalies" -gt 0 ]]; then
+        say
+        say "Recommended fix: $(recommend)"
+        say "Suggested manual resolution:"
+        say "  absorb : ai-files-doctor \"$ROOT\" --fix --absorb     # fold into .ai-files/ (standalone repo)"
+        say "  promote: ai-files-doctor \"$ROOT\" --fix --promote    # fold into ../.ai-files-shared/ (nested checkout)"
+        if [[ "$FIX" == "true" ]]; then
+            do_fix || true
+        fi
     fi
     say
     say "Doctor finished with anomalies."
